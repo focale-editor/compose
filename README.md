@@ -27,7 +27,12 @@ Pass layers in back-to-front order to `Composition`. Supply raster pixels with
 `TileSources.rgba8`, or paint text and vector geometry directly into a region
 with a `TilePainter`. The latter receives document coordinates, including
 negative origins when an outline needs samples past the edge. Paint only the
-local content. Compose owns masks, isolation, opacity, strokes and blending.
+local content. Compose owns masks, isolation, opacity, effects and blending.
+
+A layer or an isolated group accepts solid strokes, shadows, glows and colour
+overlays. List `ComposeEffect` values in painting order. They go through the
+same `StylePlan` and coverage kernels as the editor. Call `estimateWork` to
+refuse a stack that would take too long before rendering any pixel.
 
 Use `render` to obtain a floating tile or `rgba8` to assemble a bounded output.
 See the [example](example/compose.dart) for a raster and a generated shape.

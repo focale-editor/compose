@@ -124,6 +124,8 @@ abstract final class CompositePlanes {
   /// [maximum] bounds separable blends before opacity, allowing extended RGB.
   /// Use [subtractive] for ink channels. Whole-colour modes require additive
   /// RGB and must be converted by the caller when a device profile is involved.
+  /// [backdrop] supplies the colours seen by the blend function when they
+  /// differ from [destination], such as those below the layer's own shadow.
   static Float64List blend(
     Float64List destination,
     Float64List source, {
@@ -136,6 +138,7 @@ abstract final class CompositePlanes {
     double opacity = 1,
     bool preserveAlpha = false,
     Float64List? coverage,
+    Float64List? backdrop,
     double maximum = 1,
   }) {
     if (channels < 2 || width < 1 || destination.length % (width * channels) != 0) {
@@ -152,6 +155,8 @@ abstract final class CompositePlanes {
       );
     }
     _validate(destination, source, channels, coverage);
+    if (backdrop != null) _validate(destination, backdrop, channels, null);
+    final Float64List reference = backdrop ?? destination;
     final int last = channels - 1;
     final bool whole = BlendMath.usesWholeColor(mode);
     if (whole && (channels != 4 || subtractive)) {
@@ -172,12 +177,13 @@ abstract final class CompositePlanes {
         destination[offset + last] = preserveAlpha ? base : 1;
         continue;
       }
+      final double below = reference[offset + last];
       final ComposeRgb? rgb = whole
-          ? BlendMath.blend(mode, _straight(destination, offset, base), _straight(source, offset, original))
+          ? BlendMath.blend(mode, _straight(reference, offset, below), _straight(source, offset, original))
           : null;
       for (int c = 0; c < last; c++) {
         final double upper = source[offset + c] / original;
-        final double lower = base == 0 ? 0 : destination[offset + c] / base;
+        final double lower = below == 0 ? 0 : reference[offset + c] / below;
         final double mixed = rgb == null
             ? (subtractive
                   ? 1 - BlendMath.blendComponent(mode, 1 - lower, 1 - upper)
@@ -189,7 +195,7 @@ abstract final class CompositePlanes {
                   : rgb.$3);
         destination[offset + c] = preserveAlpha
             ? destination[offset + c] * (1 - alpha) + mixed * alpha * base
-            : destination[offset + c] * (1 - alpha) + alpha * ((1 - base) * upper + base * mixed);
+            : destination[offset + c] * (1 - alpha) + alpha * ((1 - below) * upper + below * mixed);
       }
       destination[offset + last] = preserveAlpha ? base : alpha + base * (1 - alpha);
     }

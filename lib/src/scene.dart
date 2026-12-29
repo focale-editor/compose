@@ -3,8 +3,12 @@ import 'dart:typed_data';
 
 import 'package:compose/src/blend.dart';
 import 'package:compose/src/coverage.dart';
+import 'package:compose/src/effect.dart';
+import 'package:compose/src/effects.dart';
+import 'package:compose/src/fills.dart';
 import 'package:compose/src/plan.dart';
 import 'package:compose/src/planes.dart';
+import 'package:compose/src/style.dart';
 
 /// Pixel rectangle with a document-space origin and exclusive far edges.
 final class ComposeRegion {
@@ -35,6 +39,15 @@ final class ComposeRegion {
       top < other.top + other.height &&
       left + width > other.left &&
       top + height > other.top;
+
+  /// Copies the samples of this region out of a plane covering [source].
+  Float64List _crop(ComposeRegion source, Float64List samples, int channels) {
+    final Float64List result = Float64List(width * height * channels);
+    spans(source, (target, origin, length) {
+      result.setRange(target * channels, (target + length) * channels, samples, origin * channels);
+    });
+    return result;
+  }
 
   /// Visits shared scanline spans with pixel indices in this and the other buffer.
   void spans(ComposeRegion other, void Function(int target, int source, int length) copy) {
@@ -123,35 +136,6 @@ abstract final class TileSources {
   }
 }
 
-/// A solid stroke applied to the layer silhouette above its blended pixels.
-final class ComposeStroke {
-  /// Straight RGB in the document working space.
-  final ComposeRgb color;
-
-  /// Width outside the silhouette in pixels.
-  final double outside;
-
-  /// Width inside the silhouette in pixels.
-  final double inside;
-
-  /// Coverage multiplier from zero to one.
-  final double opacity;
-
-  /// Independent blend operation for this effect.
-  final ComposeMode mode;
-
-  /// Creates a stroke with a bounded neighbourhood on either side of the edge.
-  ComposeStroke({required this.color, this.outside = 0, this.inside = 0, this.opacity = 1, this.mode = .normal}) {
-    if (!outside.isFinite || outside < 0 || outside > 256) throw RangeError.range(outside, 0, 256, 'outside');
-    if (!inside.isFinite || inside < 0 || inside > 256) throw RangeError.range(inside, 0, 256, 'inside');
-    _opacity(opacity);
-    if (!color.$1.isFinite || !color.$2.isFinite || !color.$3.isFinite) throw ArgumentError('Invalid stroke colour.');
-  }
-
-  /// Number of neighbouring pixels required before cropping to the tile.
-  int get _halo => math.max(outside, inside).ceil();
-}
-
 /// Checks a normalized opacity before rendering.
 void _opacity(double value) {
   if (!value.isFinite || value < 0 || value > 1) throw ArgumentError.value(value, 'opacity');
@@ -162,10 +146,10 @@ final class ComposeLayer {
   /// Content provider, with transparent pixels outside the supplied drawing.
   final TilePainter paint;
 
-  /// Optional exact or conservative extent before adding the stroke.
+  /// Optional exact or conservative extent before adding any effect.
   final ComposeRegion? bounds;
 
-  /// Per-pixel coverage applied before effects.
+  /// Per-pixel coverage of the content. See [maskHidesEffects].
   final TilePainter? mask;
 
   /// Colour operation against the current backdrop.
@@ -177,14 +161,23 @@ final class ComposeLayer {
   /// Additional opacity applied only to the fill.
   final double fillOpacity;
 
-  /// Optional outline generated from the unattenuated silhouette.
-  final ComposeStroke? stroke;
+  /// Effects generated from the unattenuated silhouette, in painting order.
+  final List<ComposeEffect> effects;
+
+  /// Whether the mask cuts the effects instead of shaping them.
+  final bool maskHidesEffects;
+
+  /// Whether interior effects join the fill before the layer is blended.
+  final bool groupInterior;
 
   /// How this layer participates in sibling clipping and knockout.
   final LayerRules rules;
 
   /// Children that operate directly on the backdrop of a pass-through group.
   final Composition? _passThrough;
+
+  /// Nested stack of either kind of group, for planning only.
+  final Composition? _children;
 
   /// Creates a compositable leaf from a paint callback.
   ComposeLayer({
@@ -194,39 +187,73 @@ final class ComposeLayer {
     this.mode = .normal,
     this.opacity = 1,
     this.fillOpacity = 1,
-    this.stroke,
+    Iterable<ComposeEffect> effects = const [],
+    this.maskHidesEffects = false,
+    this.groupInterior = false,
     this.rules = const LayerRules(),
-  }) : _passThrough = null {
+  }) : effects = List.unmodifiable(effects),
+       _passThrough = null,
+       _children = null {
     _opacity(opacity);
     _opacity(fillOpacity);
   }
 
   /// Applies group opacity once, optionally letting children see the backdrop.
   ///
-  /// A pass-through group has no independent blend or knockout operation.
+  /// A pass-through group has no independent blend, effect or knockout operation.
   /// Its isolated paint source is used if a clipping base is required.
   factory ComposeLayer.group({
     required Iterable<ComposeLayer> children,
     TilePainter? mask,
     ComposeMode mode = .normal,
     double opacity = 1,
+    double fillOpacity = 1,
+    Iterable<ComposeEffect> effects = const [],
+    bool maskHidesEffects = false,
+    bool groupInterior = false,
     bool passThrough = false,
     LayerRules rules = const LayerRules(),
   }) {
-    if (passThrough && (mode != .normal || rules.knockout)) {
-      throw ArgumentError('Pass-through groups require normal blending without knockout.');
+    if (passThrough && (mode != .normal || rules.knockout || fillOpacity != 1 || effects.isNotEmpty)) {
+      throw ArgumentError('Pass-through groups require normal blending without effects or knockout.');
     }
     _opacity(opacity);
-    return ComposeLayer._group(Composition(children), mask, mode, opacity, passThrough, rules);
+    _opacity(fillOpacity);
+    return ComposeLayer._group(
+      Composition(children),
+      mask: mask,
+      mode: mode,
+      opacity: opacity,
+      fillOpacity: fillOpacity,
+      effects: List.unmodifiable(effects),
+      maskHidesEffects: maskHidesEffects,
+      groupInterior: groupInterior,
+      passThrough: passThrough,
+      rules: rules,
+    );
   }
 
   /// Retains one immutable plan per nested stack.
-  ComposeLayer._group(Composition group, this.mask, this.mode, this.opacity, bool passThrough, this.rules)
-    : _passThrough = passThrough ? group : null,
-      paint = group._paint,
-      stroke = null,
-      fillOpacity = 1,
-      bounds = null;
+  ComposeLayer._group(
+    Composition group, {
+    required this.mask,
+    required this.mode,
+    required this.opacity,
+    required this.fillOpacity,
+    required this.effects,
+    required this.maskHidesEffects,
+    required this.groupInterior,
+    required bool passThrough,
+    required this.rules,
+  }) : _passThrough = passThrough ? group : null,
+       _children = group,
+       paint = group._paint,
+       bounds = null;
+
+  /// Extra pixels read on each side of a tile to evaluate the effects.
+  late final int _halo = effects.isEmpty
+      ? 0
+      : effects.fold(EffectExtent.none, (extent, effect) => extent.union(effect.extent)).input.ceil() + 2;
 
   /// Reads an optional mask into a fresh tile.
   Float64List? _coverage(ComposeRegion tile) {
@@ -245,7 +272,7 @@ final class ComposeLayer {
     return pixels;
   }
 
-  /// Blends a local fill followed by its outline using absolute coordinates.
+  /// Blends the fill and its effects using absolute coordinates.
   void _apply(
     ComposeRegion tile,
     Float64List destination, {
@@ -264,58 +291,143 @@ final class ComposeLayer {
       }
       return;
     }
-    final ComposeRegion region = tile._expand(stroke?._halo ?? 0);
-    if (bounds?.intersects(region) == false) return;
-    final Float64List pixels = prepared ?? _source(region);
-    for (final ComposeLayer child in clipped) {
-      child._apply(region, pixels, preserveAlpha: true);
-    }
-
-    /// The halo supplies neighbours for strokes but never contributes twice.
-    void blend(Float64List data, ComposeMode operation, double alpha) {
-      CompositePlanes.blend(
-        destination,
-        data,
-        width: tile.width,
-        left: tile.left,
-        top: tile.top,
-        mode: operation,
-        opacity: opacity * alpha,
-        preserveAlpha: preserveAlpha,
-      );
-    }
-
-    /// Clear only the contribution inside this tile, excluding any halo.
-    void knockout(Float64List fill) {
-      if (rules.knockout) CompositePlanes.erase(destination, CompositePlanes.alpha(fill, 4, opacity: opacity), 4);
-    }
-
-    final ComposeStroke? outline = stroke;
-    if (outline == null) {
-      knockout(pixels);
-      blend(pixels, mode, fillOpacity);
+    if (bounds?.intersects(tile._expand(_halo)) == false) return;
+    if (effects.isNotEmpty) {
+      _applyStyle(tile, destination, preserveAlpha: preserveAlpha, clipped: clipped);
       return;
     }
-    final Float64List cropped = Float64List(destination.length);
-    tile.spans(region, (target, source, length) {
-      cropped.setRange(4 * target, 4 * (target + length), pixels, 4 * source);
-    });
-    knockout(cropped);
-    blend(cropped, mode, fillOpacity);
-    final Float64List alpha = CompositePlanes.alpha(pixels, 4);
-    final Float64List band = AlphaCoverage.stroke(alpha, region.width, region.height, outline.outside, outline.inside);
-    tile.spans(region, (target, source, length) {
-      for (int i = 0; i < length; i++) {
-        final double a = band[source + i];
-        final int index = (target + i) * 4;
-        cropped[index] = outline.color.$1 * a;
-        cropped[index + 1] = outline.color.$2 * a;
-        cropped[index + 2] = outline.color.$3 * a;
-        cropped[index + 3] = a;
-      }
-    });
-    blend(cropped, outline.mode, outline.opacity);
+    final Float64List pixels = prepared ?? _source(tile);
+    _finishFill(tile, destination, pixels, clipped);
+    _blend(tile, destination, pixels, mode, opacity: opacity * fillOpacity, preserveAlpha: preserveAlpha);
   }
+
+  /// Paints clipped siblings into the fill, then clears the knockout shape.
+  void _finishFill(ComposeRegion tile, Float64List destination, Float64List fill, List<ComposeLayer> clipped) {
+    for (final ComposeLayer child in clipped) {
+      child._apply(tile, fill, preserveAlpha: true);
+    }
+    if (rules.knockout) CompositePlanes.erase(destination, CompositePlanes.alpha(fill, 4, opacity: opacity), 4);
+  }
+
+  /// Blends one tile-sized plane at its document position.
+  static Float64List _blend(
+    ComposeRegion tile,
+    Float64List destination,
+    Float64List source,
+    ComposeMode mode, {
+    required double opacity,
+    required bool preserveAlpha,
+    Float64List? backdrop,
+  }) => CompositePlanes.blend(
+    destination,
+    source,
+    backdrop: backdrop,
+    width: tile.width,
+    left: tile.left,
+    top: tile.top,
+    mode: mode,
+    opacity: opacity,
+    preserveAlpha: preserveAlpha,
+  );
+
+  /// Assembles the fill and its effects through the shared [StylePlan].
+  ///
+  /// Only the silhouette and coverage planes carry the halo. Coloured planes
+  /// are limited to [tile].
+  void _applyStyle(
+    ComposeRegion tile,
+    Float64List destination, {
+    required bool preserveAlpha,
+    required List<ComposeLayer> clipped,
+  }) {
+    final ComposeRegion region = tile._expand(_halo);
+    final Float64List content = Float64List(region.width * region.height * 4);
+    paint(region, content);
+    final Float64List alpha = CompositePlanes.alpha(content, 4);
+    final Float64List fill = tile._crop(region, content, 4);
+    Float64List? tileMask;
+    if (_coverage(region) case final Float64List coverage) {
+      tileMask = tile._crop(region, coverage, 1);
+      CompositePlanes.mask(fill, tileMask, 4);
+      if (!maskHidesEffects) AlphaCoverage.intersect(alpha, coverage);
+    }
+    if (alpha.every((value) => value == 0)) return;
+    _finishFill(tile, destination, fill, clipped);
+    if (fillOpacity != 1) {
+      for (int i = 0; i < fill.length; i++) {
+        fill[i] *= fillOpacity;
+      }
+    }
+    final Float64List tileAlpha = tile._crop(region, alpha, 1);
+    final EffectCoverage silhouette = EffectCoverage(alpha, (
+      left: region.left.toDouble(),
+      top: region.top.toDouble(),
+      width: region.width,
+      height: region.height,
+    ));
+    // The fill blends with the pixels below its own shadows and glows.
+    final Float64List? backdrop = mode != .normal && effects.any((effect) => effect.stage == .behind)
+        ? Float64List.fromList(destination)
+        : null;
+    StylePlan(
+      groupInterior: groupInterior,
+      hasBlendGate: false,
+      mode: mode,
+      fillOpacity: fillOpacity,
+      transparencyShapesLayer: true,
+    ).composite<_ScenePlane>(
+      destination: destination,
+      fill: fill,
+      shape: PlaneFill.solid(Float64List(fill.length), const [1, 1, 1], 1, coverage: tileAlpha),
+      effects: [
+        for (final ComposeEffect effect in effects)
+          _ScenePlane(
+            effect,
+            PlaneFill.solid(
+              Float64List(fill.length),
+              [effect.color.$1, effect.color.$2, effect.color.$3],
+              1,
+              coverage: tile._crop(region, effect.coverage(silhouette), 1),
+            ),
+          ),
+      ],
+      channels: 4,
+      opacity: opacity,
+      preserveAlpha: preserveAlpha,
+      mask: maskHidesEffects ? tileMask : null,
+      map: (samples) => samples,
+      blend: (target, source, effect, {required opacity, required local, required preserveAlpha}) => _blend(
+        tile,
+        target,
+        source,
+        effect?.mode ?? mode,
+        opacity: opacity,
+        preserveAlpha: preserveAlpha,
+        backdrop: effect == null ? backdrop : null,
+      ),
+    );
+  }
+}
+
+/// One coloured effect, already limited to the current tile.
+final class _ScenePlane implements EffectPlane {
+  /// Authored settings of the effect.
+  final ComposeEffect _effect;
+
+  @override
+  final Float64List pixels;
+
+  /// Pairs the settings with their rendered pixels.
+  const _ScenePlane(this._effect, this.pixels);
+
+  @override
+  double get opacity => _effect.opacity;
+
+  @override
+  ComposeMode get mode => _effect.mode;
+
+  @override
+  EffectStage get stage => _effect.stage;
 }
 
 /// An ordered stack with the bottom layer first. Inputs remain caller-owned.
@@ -349,7 +461,7 @@ final class Composition {
           }
           final Float64List source = base._source(region);
           final Float64List coverage = CompositePlanes.alpha(source, 4, opacity: base.opacity);
-          base._apply(region, output, prepared: base.stroke == null ? source : null);
+          base._apply(region, output, prepared: base.effects.isEmpty ? source : null);
           for (final ComposeLayer child in step.clipped) {
             final Float64List changed = Float64List.fromList(output);
             child._apply(region, changed);
@@ -357,6 +469,49 @@ final class Composition {
           }
       }
     }
+  }
+
+  /// Widest halo of this stack, including nested groups.
+  late final int _halo = layers.fold(0, (halo, layer) => math.max(halo, layer._halo + (layer._children?._halo ?? 0)));
+
+  /// Default tile dimension for [rgba8].
+  int get _tileSize => (_halo * 2).clamp(128, 512);
+
+  /// Approximate number of arithmetic operations needed by [rgba8].
+  ///
+  /// The value only depends on the layer settings and extents. Compare it with
+  /// a limit measured on the target platform to refuse a stack before
+  /// rendering any pixel.
+  double estimateWork({required int width, required int height}) =>
+      _work(ComposeRegion(width: width, height: height), _tileSize);
+
+  /// Adds the work of the contributing layers inside [area].
+  double _work(ComposeRegion area, int tile) {
+    double total = 0;
+    for (final LayerStep<ComposeLayer> step in plan.steps) {
+      for (final ComposeLayer layer in [step.base, ...step.clipped]) {
+        if (layer.opacity == 0) continue;
+        final int halo = layer._halo;
+        final double overlap = math.pow((tile + 2 * halo) / tile, 2).toDouble();
+        final ComposeRegion? extent = layer.bounds?._expand(halo);
+        final double pixels = extent == null
+            ? area.width.toDouble() * area.height
+            : math
+                      .max(
+                        0,
+                        math.min(area.left + area.width, extent.left + extent.width) - math.max(area.left, extent.left),
+                      )
+                      .toDouble() *
+                  math.max(
+                    0,
+                    math.min(area.top + area.height, extent.top + extent.height) - math.max(area.top, extent.top),
+                  );
+        final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
+        total += pixels * ((layer.mode == .normal ? 40 : 100) + effects * overlap);
+        if (layer._children case final Composition group) total += group._work(area, tile) * overlap;
+      }
+    }
+    return total;
   }
 
   /// Produces a premultiplied floating tile for further processing.
@@ -369,8 +524,10 @@ final class Composition {
   /// Returns straight RGBA8, quantizing only after the entire stack is painted.
   ///
   /// The caller sets the output pixel budget. Temporary planes use at most
-  /// [tileSize] pixels per axis plus a stroke halo on each side.
-  Uint8List rgba8({required int width, required int height, required int maxPixels, int tileSize = 128}) {
+  /// [tileSize] pixels per axis plus an effect halo on each side. By default
+  /// tiles grow with that halo, so wide effects do not repeat most of the work.
+  Uint8List rgba8({required int width, required int height, required int maxPixels, int? tileSize}) {
+    tileSize ??= _tileSize;
     RangeError.checkValueInInterval(tileSize, 1, 1024, 'tileSize');
     if (width < 1 || height < 1 || maxPixels < 1 || width > maxPixels ~/ height) {
       throw ArgumentError('Output dimensions exceed the pixel budget.');

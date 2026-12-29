@@ -36,6 +36,11 @@ to a range of tones. List `ComposeEffect` values in painting order. They go thro
 same `StylePlan` and coverage kernels as the editor. Call `estimateWork` to
 refuse a stack that would take too long before rendering any pixel.
 
+`LayerBlending` makes a layer blend or accumulate in linear light, with the
+opacity rules and `ExtendedBlend` formulas of GIMP. It cannot be combined with
+effects. Pass `GradientCurveTable.sample` to a large `ComposeGradient` instead
+of evaluating a costly curve for each pixel.
+
 `ComposeLayer.adjustment` recolours the layers below it with a function of one
 colour. `AdjustmentOps` provides hue and saturation, vibrance, black and white,
 photo filter and selective colour. Adjustments that read neighbouring pixels
@@ -66,7 +71,7 @@ individual operations on already admitted buffers.
 
 | Operation | Inputs and ownership |
 | --- | --- |
-| `CompositePlanes` | Mutates the destination. Separable blends support grayscale, HDR and subtractive inks. Whole-colour modes require working RGB. |
+| `CompositePlanes` | Mutates the destination. `blendInSpaces` takes the transfer curves, tonal gate and channel restriction as callbacks. Separable blends support grayscale, HDR and subtractive inks. Whole-colour modes require working RGB. |
 | `PlaneSampler` | Maps pixel centres through an inverse transform. Samples beyond the source are transparent. |
 | `AlphaCoverage`, `BlendGate` | Work on mask values and straight working colours. Apply mask density after feathering. |
 | `EffectExtent`, `EffectCoverage` | Distinguish the required input margin from the visible output margin. Supply the complete neighbourhood before cropping a tile. |

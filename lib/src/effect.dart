@@ -61,6 +61,8 @@ final class ComposeGradient extends ComposeFill {
   final (double, double) end;
 
   /// Colours along the line, as straight RGBA.
+  ///
+  /// Use the `sample` method of a `GradientCurveTable` over large areas.
   final RampSampler sample;
 
   /// Whether to alternate two close levels to hide banding.

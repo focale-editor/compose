@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:compose/src/blend.dart';
+import 'package:compose/src/blending.dart';
 
 /// In-place operations on premultiplied floating components with alpha last.
 ///
@@ -198,6 +199,118 @@ abstract final class CompositePlanes {
             : destination[offset + c] * (1 - alpha) + alpha * ((1 - below) * upper + below * mixed);
       }
       destination[offset + last] = preserveAlpha ? base : alpha + base * (1 - alpha);
+    }
+    return destination;
+  }
+
+  /// Blends two regions with the encodings and alpha rules of [rules].
+  ///
+  /// The other parameters have the same meaning as in [blend]. Whole-colour
+  /// modes require additive RGB or an explicit [LayerBlending.function].
+  ///
+  /// [gate] adjusts the opacity of a pixel from the straight colours of the
+  /// backdrop and the source. [restore] changes a straight result from the
+  /// backdrop colour and its share of the resulting alpha.
+  static Float64List blendInSpaces(
+    Float64List destination,
+    Float64List source, {
+    required LayerBlending rules,
+    required int width,
+    int channels = 4,
+    bool subtractive = false,
+    int left = 0,
+    int top = 0,
+    ComposeMode mode = .normal,
+    double opacity = 1,
+    bool preserveAlpha = false,
+    Float64List? coverage,
+    Float64List? backdrop,
+    double maximum = 1,
+    double Function(List<double> base, List<double> top, double amount)? gate,
+    List<double> Function(List<double> result, List<double> base, double share)? restore,
+  }) {
+    if (channels < 2 || width < 1 || destination.length % (width * channels) != 0) {
+      throw ArgumentError.value(width, 'width');
+    }
+    _validate(destination, source, channels, coverage);
+    if (backdrop != null) _validate(destination, backdrop, channels, null);
+    final BlendFunction? function = rules.function;
+    final bool whole = function == null && BlendMath.usesWholeColor(mode);
+    if (whole && (channels != 4 || subtractive)) {
+      throw ArgumentError('Whole-colour blending requires additive RGB.');
+    }
+    final bool keepAlpha = preserveAlpha || rules.clipToBackdrop;
+    final Float64List reference = backdrop ?? destination;
+    final int last = channels - 1;
+    final TransferCurve(:ComponentTransfer linearize, :ComponentTransfer encode) = rules.transfer;
+
+    /// Reads one straight pixel, or zeros where it is transparent.
+    List<double> straight(Float64List data, int offset, double alpha) => [
+      for (int c = 0; c < last; c++) alpha == 0 ? 0 : data[offset + c] / alpha,
+    ];
+
+    /// Prepares the components received by the blend formula.
+    List<double> operand(List<double> color) =>
+        rules.linearBlend ? [for (int c = 0; c < last; c++) linearize(color[c], c)] : color;
+
+    /// Applies the formula of the layer.
+    List<double> mix(List<double> base, List<double> top) {
+      if (function != null) return function(base, top);
+      if (mode == .normal || mode == .dissolve) return top;
+      if (whole) {
+        final ComposeRgb rgb = BlendMath.blend(mode, (base[0], base[1], base[2]), (top[0], top[1], top[2]));
+        return [rgb.$1, rgb.$2, rgb.$3];
+      }
+      return [
+        for (int c = 0; c < last; c++)
+          subtractive
+              ? 1 - BlendMath.blendComponent(mode, 1 - base[c], 1 - top[c])
+              : BlendMath.blendComponent(mode, base[c], top[c], maximum: maximum),
+      ];
+    }
+
+    for (int offset = 0; offset < destination.length; offset += channels) {
+      final int pixel = offset ~/ channels;
+      final double original = source[offset + last];
+      final double baseAlpha = destination[offset + last];
+      final double below = reference[offset + last];
+      final List<double> upper = straight(source, offset, original);
+      final List<double> lower = straight(destination, offset, baseAlpha);
+      final List<double> seen = identical(reference, destination) ? lower : straight(reference, offset, below);
+      double amount = opacity * (coverage?[pixel] ?? 1);
+      if (gate != null) amount = gate(seen, upper, amount);
+      final double shared = (original < baseAlpha ? original : baseAlpha) * amount;
+      final double legacy = baseAlpha + (1 - baseAlpha) * shared;
+      double alpha = rules.legacyAlpha ? (legacy == 0 ? 0 : shared / legacy) : original * amount;
+      if (alpha <= 0 || keepAlpha && baseAlpha <= 0) continue;
+      if (mode == .dissolve) {
+        if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) continue;
+        alpha = 1;
+      }
+      final double resultAlpha = keepAlpha ? baseAlpha : alpha + baseAlpha * (1 - alpha);
+      final List<double> mixed = mix(operand(seen), operand(upper));
+      final bool linear = rules.linearComposite;
+      for (int c = 0; c < last; c++) {
+        final double stored = rules.linearBlend ? encode(mixed[c], c) : mixed[c];
+        final double over = linear ? linearize(upper[c], c) : upper[c];
+        final double under = linear ? linearize(lower[c], c) : lower[c];
+        final double overlap = linear ? linearize(stored, c) : stored;
+        final double premultiplied = keepAlpha
+            ? baseAlpha * (under * (1 - alpha) + overlap * alpha)
+            : under * baseAlpha * (1 - alpha) + alpha * ((1 - below) * over + below * overlap);
+        final double value = resultAlpha == 0 ? 0 : premultiplied / resultAlpha;
+        destination[offset + c] = (linear ? encode(value, c) : value) * resultAlpha;
+      }
+      destination[offset + last] = resultAlpha;
+      if (restore == null) continue;
+      final List<double> restored = restore(
+        straight(destination, offset, resultAlpha),
+        seen,
+        baseAlpha / resultAlpha,
+      );
+      for (int c = 0; c < last; c++) {
+        destination[offset + c] = restored[c] * resultAlpha;
+      }
     }
     return destination;
   }

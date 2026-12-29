@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:compose/src/blend.dart';
+import 'package:compose/src/blending.dart';
 import 'package:compose/src/coverage.dart';
 import 'package:compose/src/effect.dart';
 import 'package:compose/src/effects.dart';
@@ -180,6 +181,9 @@ final class ComposeLayer {
   /// Optional visibility limits from the colours of the fill and its backdrop.
   final BlendGate? blendGate;
 
+  /// Optional rules for blending in linear light or like GIMP.
+  final LayerBlending? blending;
+
   /// How this layer participates in sibling clipping and knockout.
   final LayerRules rules;
 
@@ -204,6 +208,7 @@ final class ComposeLayer {
     this.maskHidesEffects = false,
     this.groupInterior = false,
     this.blendGate,
+    this.blending,
     this.rules = const LayerRules(),
   }) : effects = List.unmodifiable(effects),
        _adjust = null,
@@ -211,6 +216,7 @@ final class ComposeLayer {
        _children = null {
     _opacity(opacity);
     _opacity(fillOpacity);
+    _checkBlending();
   }
 
   /// Recolours the layers below, limited to their existing coverage.
@@ -232,6 +238,7 @@ final class ComposeLayer {
        maskHidesEffects = false,
        groupInterior = false,
        blendGate = null,
+       blending = null,
        rules = LayerRules(visible: visible, clipped: clipped, acceptsClipping: false),
        _passThrough = null,
        _children = null {
@@ -252,11 +259,17 @@ final class ComposeLayer {
     bool maskHidesEffects = false,
     bool groupInterior = false,
     BlendGate? blendGate,
+    LayerBlending? blending,
     bool passThrough = false,
     LayerRules rules = const LayerRules(),
   }) {
     if (passThrough &&
-        (mode != .normal || rules.knockout || fillOpacity != 1 || effects.isNotEmpty || blendGate != null)) {
+        (mode != .normal ||
+            rules.knockout ||
+            fillOpacity != 1 ||
+            effects.isNotEmpty ||
+            blendGate != null ||
+            blending != null)) {
       throw ArgumentError('Pass-through groups require normal blending without effects or knockout.');
     }
     _opacity(opacity);
@@ -271,6 +284,7 @@ final class ComposeLayer {
       maskHidesEffects: maskHidesEffects,
       groupInterior: groupInterior,
       blendGate: blendGate,
+      blending: blending,
       passThrough: passThrough,
       rules: rules,
     );
@@ -287,13 +301,21 @@ final class ComposeLayer {
     required this.maskHidesEffects,
     required this.groupInterior,
     required this.blendGate,
+    required this.blending,
     required bool passThrough,
     required this.rules,
   }) : _adjust = null,
        _passThrough = passThrough ? group : null,
        _children = group,
        paint = group._paint,
-       bounds = null;
+       bounds = null {
+    _checkBlending();
+  }
+
+  /// Rejects rules that no format combines with layer effects.
+  void _checkBlending() {
+    if (blending != null && effects.isNotEmpty) throw ArgumentError('Effects require standard blending.');
+  }
 
   /// Extra pixels read on each side of a tile to evaluate the effects.
   late final int _halo = effects.isEmpty
@@ -344,14 +366,15 @@ final class ComposeLayer {
     bool preserveAlpha = false,
     List<ComposeLayer> clipped = const [],
     Float64List? prepared,
+    bool hasBackdrop = true,
   }) {
     if (opacity == 0) return;
     if (_passThrough case final Composition group when !preserveAlpha && clipped.isEmpty) {
       if (mask == null && opacity == 1) {
-        group._paint(tile, destination);
+        group._paint(tile, destination, hasBackdrop: hasBackdrop);
       } else {
         final Float64List changed = Float64List.fromList(destination);
-        group._paint(tile, changed);
+        group._paint(tile, changed, hasBackdrop: hasBackdrop);
         CompositePlanes.interpolate(destination, changed, channels: 4, coverage: _coverage(tile), opacity: opacity);
       }
       return;
@@ -367,6 +390,22 @@ final class ComposeLayer {
     }
     final Float64List pixels = prepared ?? _source(tile);
     _finishFill(tile, destination, pixels, clipped);
+    if (blending case final LayerBlending own) {
+      final bool detached = !hasBackdrop && own.clipToBackdrop;
+      CompositePlanes.blendInSpaces(
+        destination,
+        pixels,
+        rules: detached ? own.isolated : own,
+        width: tile.width,
+        left: tile.left,
+        top: tile.top,
+        mode: detached ? .normal : mode,
+        opacity: opacity * fillOpacity,
+        preserveAlpha: preserveAlpha,
+        coverage: blendGate?.coverage(pixels, destination),
+      );
+      return;
+    }
     _blend(
       tile,
       destination,
@@ -502,28 +541,33 @@ final class Composition {
   );
 
   /// Applies the precomputed clipping runs against the supplied backdrop.
-  void _paint(ComposeRegion region, Float64List output) {
+  ///
+  /// Without [hasBackdrop], the lowest layer supplies its own alpha.
+  void _paint(ComposeRegion region, Float64List output, {bool hasBackdrop = false}) {
+    bool composed = hasBackdrop;
     for (final LayerStep<ComposeLayer> step in plan.steps) {
       final ComposeLayer base = step.base;
       if (base.opacity == 0) continue;
       switch (step.policy) {
         case .none:
         case .grouped:
-          base._apply(region, output, clipped: step.clipped);
+          base._apply(region, output, clipped: step.clipped, hasBackdrop: composed);
         case .individual:
           if (base.bounds?.intersects(region) == false) {
-            base._apply(region, output);
+            base._apply(region, output, hasBackdrop: composed);
+            composed = true;
             continue;
           }
           final Float64List source = base._source(region);
           final Float64List coverage = CompositePlanes.alpha(source, 4, opacity: base.opacity);
-          base._apply(region, output, prepared: base.effects.isEmpty ? source : null);
+          base._apply(region, output, prepared: base.effects.isEmpty ? source : null, hasBackdrop: composed);
           for (final ComposeLayer child in step.clipped) {
             final Float64List changed = Float64List.fromList(output);
             child._apply(region, changed);
             CompositePlanes.interpolate(output, changed, channels: 4, coverage: coverage);
           }
       }
+      composed = true;
     }
   }
 
@@ -563,12 +607,18 @@ final class Composition {
                     math.min(area.top + area.height, extent.top + extent.height) - math.max(area.top, extent.top),
                   );
         final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
-        total += pixels * ((layer.mode == .normal && layer._adjust == null ? 40 : 100) + effects * overlap);
+        total +=
+            pixels *
+            ((layer.mode == .normal && layer._adjust == null && layer.blending == null ? 40 : _blendCost(layer)) +
+                effects * overlap);
         if (layer._children case final Composition group) total += group._work(area, tile) * overlap;
       }
     }
     return total;
   }
+
+  /// Cost per pixel of a layer that is not simply placed over its backdrop.
+  static double _blendCost(ComposeLayer layer) => layer.blending == null ? 100 : 400;
 
   /// Produces a premultiplied floating tile for further processing.
   Float64List render(ComposeRegion region) {

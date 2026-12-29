@@ -8,7 +8,9 @@ import 'package:compose/src/effects.dart';
 import 'package:compose/src/fills.dart';
 import 'package:compose/src/plan.dart';
 import 'package:compose/src/planes.dart';
+import 'package:compose/src/sampling.dart';
 import 'package:compose/src/style.dart';
+import 'package:compose/src/tonal.dart';
 
 /// Pixel rectangle with a document-space origin and exclusive far edges.
 final class ComposeRegion {
@@ -175,6 +177,9 @@ final class ComposeLayer {
   /// Whether interior effects join the fill before the layer is blended.
   final bool groupInterior;
 
+  /// Optional visibility limits from the colours of the fill and its backdrop.
+  final BlendGate? blendGate;
+
   /// How this layer participates in sibling clipping and knockout.
   final LayerRules rules;
 
@@ -198,6 +203,7 @@ final class ComposeLayer {
     Iterable<ComposeEffect> effects = const [],
     this.maskHidesEffects = false,
     this.groupInterior = false,
+    this.blendGate,
     this.rules = const LayerRules(),
   }) : effects = List.unmodifiable(effects),
        _adjust = null,
@@ -225,6 +231,7 @@ final class ComposeLayer {
        effects = const [],
        maskHidesEffects = false,
        groupInterior = false,
+       blendGate = null,
        rules = LayerRules(visible: visible, clipped: clipped, acceptsClipping: false),
        _passThrough = null,
        _children = null {
@@ -244,10 +251,12 @@ final class ComposeLayer {
     Iterable<ComposeEffect> effects = const [],
     bool maskHidesEffects = false,
     bool groupInterior = false,
+    BlendGate? blendGate,
     bool passThrough = false,
     LayerRules rules = const LayerRules(),
   }) {
-    if (passThrough && (mode != .normal || rules.knockout || fillOpacity != 1 || effects.isNotEmpty)) {
+    if (passThrough &&
+        (mode != .normal || rules.knockout || fillOpacity != 1 || effects.isNotEmpty || blendGate != null)) {
       throw ArgumentError('Pass-through groups require normal blending without effects or knockout.');
     }
     _opacity(opacity);
@@ -261,6 +270,7 @@ final class ComposeLayer {
       effects: List.unmodifiable(effects),
       maskHidesEffects: maskHidesEffects,
       groupInterior: groupInterior,
+      blendGate: blendGate,
       passThrough: passThrough,
       rules: rules,
     );
@@ -276,6 +286,7 @@ final class ComposeLayer {
     required this.effects,
     required this.maskHidesEffects,
     required this.groupInterior,
+    required this.blendGate,
     required bool passThrough,
     required this.rules,
   }) : _adjust = null,
@@ -356,7 +367,15 @@ final class ComposeLayer {
     }
     final Float64List pixels = prepared ?? _source(tile);
     _finishFill(tile, destination, pixels, clipped);
-    _blend(tile, destination, pixels, mode, opacity: opacity * fillOpacity, preserveAlpha: preserveAlpha);
+    _blend(
+      tile,
+      destination,
+      pixels,
+      mode,
+      opacity: opacity * fillOpacity,
+      preserveAlpha: preserveAlpha,
+      coverage: blendGate?.coverage(pixels, destination),
+    );
   }
 
   /// Paints clipped siblings into the fill, then clears the knockout shape.
@@ -418,7 +437,15 @@ final class ComposeLayer {
         fill[i] *= fillOpacity;
       }
     }
+    final Float64List? gate = blendGate?.coverage(fill, destination);
+    if (gate != null && groupInterior) CompositePlanes.mask(fill, gate, 4);
     final Float64List tileAlpha = tile._crop(region, alpha, 1);
+    final SampleGrid tileGrid = (
+      left: tile.left.toDouble(),
+      top: tile.top.toDouble(),
+      width: tile.width,
+      height: tile.height,
+    );
     final EffectCoverage silhouette = EffectCoverage(alpha, (
       left: region.left.toDouble(),
       top: region.top.toDouble(),
@@ -431,26 +458,15 @@ final class ComposeLayer {
         : null;
     StylePlan(
       groupInterior: groupInterior,
-      hasBlendGate: false,
+      hasBlendGate: gate != null,
       mode: mode,
       fillOpacity: fillOpacity,
       transparencyShapesLayer: true,
-    ).composite<_ScenePlane>(
+    ).composite<ComposeEffectPlane>(
       destination: destination,
       fill: fill,
       shape: PlaneFill.solid(Float64List(fill.length), const [1, 1, 1], 1, coverage: tileAlpha),
-      effects: [
-        for (final ComposeEffect effect in effects)
-          _ScenePlane(
-            effect,
-            PlaneFill.solid(
-              Float64List(fill.length),
-              [effect.color.$1, effect.color.$2, effect.color.$3],
-              1,
-              coverage: tile._crop(region, effect.coverage(silhouette), 1),
-            ),
-          ),
-      ],
+      effects: [for (final ComposeEffect effect in effects) ...effect.render(silhouette, tileGrid)],
       channels: 4,
       opacity: opacity,
       preserveAlpha: preserveAlpha,
@@ -464,30 +480,10 @@ final class ComposeLayer {
         opacity: opacity,
         preserveAlpha: preserveAlpha,
         backdrop: effect == null ? backdrop : null,
+        coverage: effect == null && !groupInterior ? gate : null,
       ),
     );
   }
-}
-
-/// One coloured effect, already limited to the current tile.
-final class _ScenePlane implements EffectPlane {
-  /// Authored settings of the effect.
-  final ComposeEffect _effect;
-
-  @override
-  final Float64List pixels;
-
-  /// Pairs the settings with their rendered pixels.
-  const _ScenePlane(this._effect, this.pixels);
-
-  @override
-  double get opacity => _effect.opacity;
-
-  @override
-  ComposeMode get mode => _effect.mode;
-
-  @override
-  EffectStage get stage => _effect.stage;
 }
 
 /// An ordered stack with the bottom layer first. Inputs remain caller-owned.

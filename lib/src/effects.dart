@@ -197,7 +197,48 @@ final class EffectCoverage {
       output[i] = upper[i] * (1 - lower[i]);
     }
   }
+
+  /// Emits the bands of a gradient that follows the contour of a stroke.
+  ///
+  /// Bands go from the inner edge to the outer one, with the gradient position
+  /// of their centre. Each iteration overwrites the same coverage buffer.
+  Iterable<({double position, Float64List coverage})> burst({required double outside, required double inside}) sync* {
+    final double size = outside + inside;
+    final int rings = size.round().clamp(1, _maximumRings);
+    final Float64List coverage = Float64List(alpha.length);
+    for (int index = 0; index < rings; index++) {
+      final double inner = -inside + index * size / rings;
+      ring(coverage, inner: inner, outer: inner + size / rings);
+      yield (position: (index + 0.5) / rings, coverage: coverage);
+    }
+  }
+
+  /// Prepares one of the two textured planes of a bevel from a pattern.
+  ///
+  /// [pattern] holds straight working RGBA. Blend the [darken] plane with
+  /// multiply, then the other one with screen. A negative [depth] inverts the
+  /// relief, like [invert].
+  static Float64List texture(Float64List pattern, {required double depth, required bool invert, required bool darken}) {
+    if (pattern.length % 4 != 0) throw ArgumentError('Expected straight RGBA samples.');
+    final double strength = depth.abs();
+    final bool inverted = (depth < 0) != invert;
+    final double bias = strength > 1
+        ? (1 - strength) / 2
+        : darken
+        ? 1 - strength
+        : 0;
+    final Float64List result = Float64List.fromList(pattern);
+    for (int offset = 0; offset < result.length; offset += 4) {
+      for (int channel = offset; channel < offset + 3; channel++) {
+        result[channel] = (bias + strength * (inverted ? 1 - pattern[channel] : pattern[channel])).clamp(0, 1);
+      }
+    }
+    return result;
+  }
 }
+
+/// Largest number of colour bands in a contour-following stroke gradient.
+const int _maximumRings = 24;
 
 /// Conservative margins in layer coordinates for effect rendering.
 final class EffectExtent {

@@ -26,7 +26,7 @@ void main() {
   test('solid strokes sample across tile and document edges', () {
     final ComposeRegion pixel = ComposeRegion(left: 2, top: 1, width: 1, height: 1);
     final Composition scene = Composition([
-      _red(pixel, effects: [ComposeStroke(color: (1, 1, 1), outside: 1)]),
+      _red(pixel, effects: [ComposeStroke(fill: const ComposeSolid((1, 1, 1)), outside: 1)]),
     ]);
     for (final int size in [1, 2, 3, 5]) {
       final Uint8List image = scene.rgba8(width: 5, height: 3, maxPixels: 15, tileSize: size);
@@ -40,7 +40,10 @@ void main() {
       }
     }
     final Composition offscreen = Composition([
-      _red(ComposeRegion(left: -1, width: 1, height: 1), effects: [ComposeStroke(color: (0, 1, 0), outside: 1)]),
+      _red(
+        ComposeRegion(left: -1, width: 1, height: 1),
+        effects: [ComposeStroke(fill: const ComposeSolid((0, 1, 0)), outside: 1)],
+      ),
     ]);
     expect(offscreen.rgba8(width: 1, height: 1, maxPixels: 1), [0, 255, 0, 255]);
   });
@@ -76,10 +79,10 @@ void main() {
     final List<ComposeEffect> effects = [
       ComposeShadow(color: (0, 0, .4), size: 5, spread: .2, distance: 3.5, angle: 30, noise: .3, mode: .multiply),
       ComposeGlow(color: (1, 1, 0), size: 4, opacity: .7, mode: .screen),
-      ComposeOverlay(color: (0, 1, 0), opacity: .5),
+      ComposeOverlay(fill: const ComposeSolid((0, 1, 0)), opacity: .5),
       ComposeGlow(color: (1, 1, 1), size: 3, inner: true, opacity: .6),
       ComposeShadow(color: (0, 0, 0), size: 3, distance: 2, inner: true, opacity: .5),
-      ComposeStroke(color: (1, 0, 1), outside: 2, inside: 1, opacity: .8),
+      ComposeStroke(fill: const ComposeSolid((1, 0, 1)), outside: 2, inside: 1, opacity: .8),
     ];
     final ComposeRegion bounds = ComposeRegion(left: 9, top: 7, width: 13, height: 11);
     for (final ComposeLayer layer in [
@@ -128,7 +131,7 @@ void main() {
           paint: TileSources.rgba8(bounds, Uint8List(16)..fillRange(0, 16, 255)),
           mask: mask,
           maskHidesEffects: cuts,
-          effects: [ComposeStroke(color: (1, 0, 0), outside: 1)],
+          effects: [ComposeStroke(fill: const ComposeSolid((1, 0, 0)), outside: 1)],
         ),
       ]).rgba8(width: 5, height: 1, maxPixels: 5);
       return [for (int i = 3; i < 20; i += 4) image[i]];
@@ -152,7 +155,7 @@ void main() {
   test('invalid geometry and excess pixel budgets fail before requesting content', () {
     final Composition scene = Composition([ComposeLayer(paint: (_, _) => fail('Unexpected paint'))]);
     expect(() => scene.rgba8(width: 9999, height: 9999, maxPixels: 100), throwsArgumentError);
-    expect(() => ComposeStroke(color: (0, 0, 0), outside: double.infinity), throwsRangeError);
+    expect(() => ComposeStroke(fill: const ComposeSolid((0, 0, 0)), outside: double.infinity), throwsRangeError);
     expect(() => ComposeRegion(width: -1, height: 2), throwsArgumentError);
     expect(() => ComposeLayer(paint: (_, _) {}, opacity: double.nan), throwsArgumentError);
   });

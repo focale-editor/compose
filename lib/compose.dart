@@ -3,6 +3,7 @@ library;
 
 export 'package:compose/src/adjustments.dart';
 export 'package:compose/src/blend.dart';
+export 'package:compose/src/contour.dart';
 export 'package:compose/src/coverage.dart';
 export 'package:compose/src/effect.dart';
 export 'package:compose/src/effects.dart';

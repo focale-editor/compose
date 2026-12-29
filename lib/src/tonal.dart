@@ -89,6 +89,21 @@ final class BlendGate {
       green.coverage(top.$2, base.$2) *
       blue.coverage(top.$3, base.$3);
 
+  /// Evaluates the gate for premultiplied working RGBA planes.
+  ///
+  /// Transparent pixels count as black.
+  Float64List coverage(Float64List top, Float64List base) {
+    if (top.length != base.length || top.length % 4 != 0) throw ArgumentError('Expected matching RGBA planes.');
+    ComposeRgb straight(Float64List data, int offset) {
+      final double alpha = data[offset + 3];
+      return alpha <= 0 ? (0, 0, 0) : (data[offset] / alpha, data[offset + 1] / alpha, data[offset + 2] / alpha);
+    }
+
+    return Float64List.fromList([
+      for (int offset = 0; offset < top.length; offset += 4) apply(straight(top, offset), straight(base, offset)),
+    ]);
+  }
+
   /// Applies a working-space gate to a premultiplied process plane.
   ///
   /// The working colours are straight RGBA. The output may have any number

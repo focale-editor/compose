@@ -29,8 +29,10 @@ with a `TilePainter`. The latter receives document coordinates, including
 negative origins when an outline needs samples past the edge. Paint only the
 local content. Compose owns masks, isolation, opacity, effects and blending.
 
-A layer or an isolated group accepts solid strokes, shadows, glows and colour
-overlays. List `ComposeEffect` values in painting order. They go through the
+A layer or an isolated group accepts strokes, shadows, glows, overlays, satin
+and bevels. `ComposeFill` paints them with a colour, a gradient or a repeating
+pattern, and `ContourCurve` reshapes their falloff. A `BlendGate` limits a layer
+to a range of tones. List `ComposeEffect` values in painting order. They go through the
 same `StylePlan` and coverage kernels as the editor. Call `estimateWork` to
 refuse a stack that would take too long before rendering any pixel.
 
@@ -69,7 +71,7 @@ individual operations on already admitted buffers.
 | `AlphaCoverage`, `BlendGate` | Work on mask values and straight working colours. Apply mask density after feathering. |
 | `EffectExtent`, `EffectCoverage` | Distinguish the required input margin from the visible output margin. Supply the complete neighbourhood before cropping a tile. |
 | `StylePlan` | Orders the fill and effect passes. The host supplies colour-aware blending and coordinate mapping. Effect planes are consumed in place. |
-| `PlaneFill`, `GradientField` | Preserve process values for solid fills and supply repeating pattern samples and gradient coordinates. |
+| `PlaneFill`, `GradientField` | Run procedural fills and glow ramps over any channel count. The host supplies the sampler, so it keeps its colour management. |
 
 The editor supplies profiles, authored colour stops, textures and local source
 pixels. A cache or worker scheduler can reuse the plan for an immutable document

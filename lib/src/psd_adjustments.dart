@@ -11,17 +11,21 @@ ColorAdjustment _adjustment(PsdAdjustment adjustment) {
       return _transfer((value, _) => 1 - value);
     case PsdSingleValueAdjustment(:final type, :final value) when value >= 1 && value <= 256:
       if (type == .threshold) {
-        return (rgb) => AdjustmentOps.luminance(rgb) >= value / 255 ? (1, 1, 1) : (0, 0, 0);
+        // The threshold is inclusive and compares a rounded eight-bit luma.
+        return (rgb) => ((.299 * rgb.$1 + .587 * rgb.$2 + .114 * rgb.$3) * 255).round() >= value ? (1, 1, 1) : (0, 0, 0);
       }
       if (value < 2) {
         throw const _UnsupportedStack();
       }
-      return _transfer((sample, _) => (sample * (value - 1)).round() / (value - 1));
+      // Divide the 256 input codes into equal bands before mapping the
+      // resulting indices to the full output range.
+      return _transfer((sample, _) => ((sample.clamp(0, 1) * 255).round() * value ~/ 256) / (value - 1));
     case PsdExposureAdjustment(:final exposure, :final offset, :final gamma) when exposure.abs() <= 20 && offset.isFinite && gamma > 0 && gamma.isFinite:
       final double scale = math.pow(2, exposure).toDouble();
       return _transfer((sample, _) {
-        final double exposed = sample * scale + offset;
-        return gamma == 1 || exposed <= 0 ? exposed : math.pow(exposed, 1 / gamma).toDouble();
+        // Photoshop applies stops and offset to gamma-2.2 linearized samples.
+        final double exposed = math.pow(sample.clamp(0, 1), 2.2) * scale + offset;
+        return math.pow(exposed.clamp(0, 1), 1 / (2.2 * gamma)).toDouble();
       });
     case PsdHueSaturationAdjustment(:final master, :final ranges, colorize: false) when ranges.every((r) => r.values.hue == 0 && r.values.saturation == 0 && r.values.lightness == 0):
       return (rgb) => AdjustmentOps.hueSaturation(rgb, hueTurns: master.hue / 360, saturation: master.saturation / 100, lightness: master.lightness / 100);

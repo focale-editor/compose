@@ -39,6 +39,44 @@ void main() {
     expect(result.last, 0);
     expect(_photoshop([adjustment]), isNull);
   });
+  test('an empty Photoshop mask applies its outside coverage to the entire adjustment', () {
+    const PsdRectangle empty = PsdRectangle.fromSize(width: 0, height: 0);
+    Uint8List apply(int color, int flags) {
+      final Uint8List metadata = Uint8List(20)
+        ..[16] = color
+        ..[17] = flags;
+      final PsdLayer layer = PsdLayer(
+        name: 'Invert',
+        rectangle: empty,
+        mask: PsdLayerMask(rectangle: empty, defaultColor: color, flags: flags, data: metadata),
+        channels: [PsdChannel(id: -2, data: Uint8List(0))],
+      ).withAdjustment(PsdInvertAdjustment());
+      return _pixels(_photoshop([_base(), layer])!);
+    }
+
+    expect(apply(255, 0).take(4), [0, 255, 255, 255]);
+    expect(apply(0, 0).take(4), [255, 0, 0, 255]);
+    expect(apply(0, 4).take(4), [0, 255, 255, 255]);
+  });
+  test('Photoshop rounds luma, partitions posterize codes and applies exposure in linear light', () {
+    final PsdLayer base = PsdLayer(
+      name: 'Samples',
+      rectangle: const PsdRectangle.fromSize(width: 3, height: 1),
+      channels: [
+        PsdChannel(id: 0, data: Uint8List.fromList([255, 63, 64])),
+        PsdChannel(id: 1, data: Uint8List.fromList([0, 64, 128])),
+        PsdChannel(id: 2, data: Uint8List.fromList([0, 191, 0])),
+      ],
+    );
+    Uint8List apply(PsdAdjustment adjustment) {
+      final PsdLayer layer = PsdLayer(name: 'Adjustment', rectangle: const PsdRectangle.fromSize(width: 0, height: 0)).withAdjustment(adjustment);
+      return _pixels(_photoshop([base, layer])!);
+    }
+
+    expect(apply(PsdSingleValueAdjustment(type: .threshold, value: 76)).take(4), [255, 255, 255, 255]);
+    expect(apply(PsdSingleValueAdjustment(type: .posterize, value: 4)).sublist(4, 8), [0, 85, 170, 255]);
+    expect(apply(PsdExposureAdjustment(exposure: .8, offset: -.02, gamma: 1.2)).sublist(8, 12), [90, 174, 0, 255]);
+  });
   test('a solid fill needs no cached raster or backdrop', () {
     final PsdSolidColorFill green = PsdSolidColorFill.create(color: PsColor.rgb(red: 0, green: 255, blue: 0));
     final PsdLayer layer = PsdLayer(

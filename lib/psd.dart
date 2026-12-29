@@ -307,8 +307,14 @@ TilePainter? _mask(PsdLayer layer) {
   if (mask.flags & 2 != 0) {
     return null;
   }
-  if (channel == null || mask.flags & ~7 != 0 || mask.rectangle.width == 0 || mask.rectangle.height == 0) {
+  if (channel == null || mask.flags & ~7 != 0) {
     throw const _UnsupportedStack();
+  }
+  if (mask.rectangle.width == 0 || mask.rectangle.height == 0) {
+    // An untouched Photoshop mask can have no stored samples. Every pixel
+    // then lies outside its rectangle and takes the default coverage.
+    final int value = mask.flags & 4 == 0 ? mask.defaultColor : 255 - mask.defaultColor;
+    return value == 255 ? null : (_, output) => output.fillRange(0, output.length, value / 255);
   }
   final ComposeRegion bounds = _bounds(mask.rectangle, relativeTo: mask.flags & 1 == 0 ? null : layer.rectangle);
   late final TilePainter read = TileSources.mask8(

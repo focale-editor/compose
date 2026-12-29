@@ -1,0 +1,12 @@
+name: compose
+description: Shared, tiled layer composition for Focale, in pure Dart.
+version: 0.1.0-dev
+publish_to: none
+repository: https://github.com/focale-editor/compose
+
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.32.0

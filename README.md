@@ -1,6 +1,6 @@
-# Compose
+# Focale Compose
 
-A pure Dart library for layer composition in Focale and Focale Convert.
+Focale Compose is the layer composition engine shared by Focale and Focale Convert.
 It runs on the Dart VM and in browser workers. It has no Flutter dependency.
 
 Use the same working colour space for both inputs. Floating pixel planes are
@@ -20,6 +20,20 @@ void main() {
   print(background); // [0.5, 0, 0.5, 1.0]
 }
 ```
+
+## Composing a scene
+
+Pass layers in back-to-front order to `Composition`. Supply raster pixels with
+`TileSources.rgba8`, or paint text and vector geometry directly into a region
+with a `TilePainter`. The latter receives document coordinates, including
+negative origins when an outline needs samples past the edge. Paint only the
+local content. Compose owns masks, isolation, opacity, strokes and blending.
+
+Use `render` to obtain a floating tile or `rgba8` to assemble a bounded output.
+See the [example](example/compose.dart) for a raster and a generated shape.
+The engine also exposes the lower-level primitives used by the editor's
+colour-managed pipeline. File decoding, font shaping and GPU display stay
+with the application.
 
 ## Development
 

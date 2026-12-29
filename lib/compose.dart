@@ -1,6 +1,7 @@
-/// Portable colour blending, mask filtering and premultiplied composition.
+/// Focale Compose provides portable layer composition for Focale.
 library;
 
 export 'package:compose/src/blend.dart';
 export 'package:compose/src/coverage.dart';
 export 'package:compose/src/planes.dart';
+export 'package:compose/src/scene.dart';

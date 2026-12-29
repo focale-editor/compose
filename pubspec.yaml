@@ -1,5 +1,5 @@
 name: compose
-description: Shared, tiled layer composition for Focale, in pure Dart.
+description: Focale Compose is the portable layer composition engine for Focale and Focale Convert.
 version: 0.1.0-dev
 publish_to: none
 repository: https://github.com/focale-editor/compose

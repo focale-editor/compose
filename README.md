@@ -70,7 +70,8 @@ Layers go from back to front. `rgba8` returns straight 8-bit pixels, and `render
 - [Renderer integration](docs/integration.md): using the plans and pixel operations from an existing renderer.
 - [Architecture](docs/architecture.md): modules, pixel conventions, layer order and tiles.
 
-`package:compose/photoshop.dart` also maps blend modes to the identifiers of PSD layers, effects, brushes and smart filters.
+Use `package:compose/photoshop.dart` for the identifiers of PSD layers, effects, brushes and smart filters.
+Use `package:compose/gimp.dart` for GIMP layer modes, including legacy identifiers and extended blend formulas.
 
 ## Example and development
 

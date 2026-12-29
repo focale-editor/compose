@@ -80,4 +80,12 @@ Compose does not depend on any codec. Decode the file with a package such as Psd
 - Decide what to do with a layer that cannot be represented. Leaving it out changes the picture without warning, so refusing the document is often safer.
 - Compare `estimateWork` with a limit before rendering, since a small file can describe an expensive stack.
 
-`package:compose/photoshop.dart` maps the blend identifiers of PSD files. For GIMP's LCh Color mode in an sRGB document, set `function` to `ExtendedBlend.lchColorLinearSrgb.apply` and enable `linearBlend`.
+`package:compose/photoshop.dart` maps the blend identifiers of PSD files.
+Import `package:compose/gimp.dart` for XCF. Use `GimpBlendMode.fromId` to read
+the family and any extended formula. An unknown identifier returns `null`.
+For a plain layer, `GimpBlendMode.standard` selects an exact equivalent on
+export. Preserve the original identifier for extended operations and handle
+group pass-through separately.
+
+GIMP's LCh Color formula accepts Lab components. For an sRGB document, use
+`ExtendedBlend.lchColorLinearSrgb.apply` with `linearBlend` enabled instead.

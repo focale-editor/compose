@@ -18,7 +18,7 @@ Composition and ComposeLayer          scene.dart, effect.dart
                     AdjustmentOps, GradientCurveTable
 ```
 
-`lib/photoshop.dart` is a separate library, so a client that does not read Photoshop files does not import its identifiers.
+The separate libraries `lib/photoshop.dart` and `lib/gimp.dart` map the identifiers for each format to shared blend operations. Neither imports a codec.
 
 ## Boundaries
 

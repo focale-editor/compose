@@ -1,6 +1,6 @@
 name: compose
 description: 'Layer compositing in pure Dart: blend modes, groups, clipping, masks, adjustments and layer effects, with tiled floating-point rendering on the Dart VM and the web.'
-version: 0.1.0-dev
+version: 0.1.0
 publish_to: none
 homepage: https://github.com/focale-editor/compose
 repository: https://github.com/focale-editor/compose

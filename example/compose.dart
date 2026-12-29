@@ -12,7 +12,9 @@ void main() {
       paint: (tile, pixels) {
         for (int y = 0; y < tile.height; y++) {
           for (int x = 0; x < tile.width; x++) {
-            if (tile.left + x > tile.top + y) continue;
+            if (tile.left + x > tile.top + y) {
+              continue;
+            }
             final int offset = (y * tile.width + x) * 4;
             pixels[offset] = pixels[offset + 3] = 1;
           }

@@ -19,12 +19,16 @@ const double _maximumDistance = 1024;
 
 /// Rejects a parameter outside its inclusive range, including NaN.
 void _range(double value, double maximum, String name) {
-  if (!(value >= 0 && value <= maximum)) throw RangeError.value(value, name, 'Expected 0 to $maximum');
+  if (!(value >= 0 && value <= maximum)) {
+    throw RangeError.value(value, name, 'Expected 0 to $maximum');
+  }
 }
 
 /// Checks that a colour can be blended.
 void _color(ComposeRgb color) {
-  if (!color.$1.isFinite || !color.$2.isFinite || !color.$3.isFinite) throw ArgumentError('Invalid effect colour.');
+  if (!color.$1.isFinite || !color.$2.isFinite || !color.$3.isFinite) {
+    throw ArgumentError('Invalid effect colour.');
+  }
 }
 
 /// Paint for an overlay, a stroke or a bevel texture, in document coordinates.
@@ -45,8 +49,7 @@ final class ComposeSolid extends ComposeFill {
   const ComposeSolid(this.color);
 
   @override
-  Float64List _render(SampleGrid tile) =>
-      PlaneFill.solid(Float64List(tile.width * tile.height * 4), [color.$1, color.$2, color.$3], 1);
+  Float64List _render(SampleGrid tile) => PlaneFill.solid(Float64List(tile.width * tile.height * 4), [color.$1, color.$2, color.$3], 1);
 }
 
 /// A gradient between two points of the document.
@@ -85,7 +88,9 @@ final class ComposeGradient extends ComposeFill {
     sample: (x, y, outputX, outputY, output) {
       final double position = field.position(x - start.$1, y - start.$2, end.$1 - start.$1, end.$2 - start.$2);
       sample(position.clamp(0, 1), output);
-      if (!dither) return;
+      if (!dither) {
+        return;
+      }
       final double level = GradientField.dither(outputX, outputY);
       for (int channel = 0; channel < 3; channel++) {
         output[channel] *= level;
@@ -115,7 +120,9 @@ final class ComposePattern extends ComposeFill {
     required this.height,
     this.inverse = const InverseTransform(),
   }) {
-    if (width <= 0 || height <= 0 || rgba.length != width * height * 4) throw ArgumentError('Invalid pattern tile.');
+    if (width <= 0 || height <= 0 || rgba.length != width * height * 4) {
+      throw ArgumentError('Invalid pattern tile.');
+    }
   }
 
   @override
@@ -183,8 +190,7 @@ sealed class ComposeEffect {
   Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile);
 
   /// Limits a coverage plane to the pixels of [tile].
-  static Float64List _crop(Float64List coverage, EffectCoverage silhouette, SampleGrid tile) =>
-      PlaneSampler.resample(coverage, channels: 1, source: silhouette.grid, region: tile);
+  static Float64List _crop(Float64List coverage, EffectCoverage silhouette, SampleGrid tile) => PlaneSampler.resample(coverage, channels: 1, source: silhouette.grid, region: tile);
 
   /// Wraps the only pass of this effect.
   Iterable<ComposeEffectPlane> _single(Float64List pixels) => [
@@ -192,13 +198,12 @@ sealed class ComposeEffect {
   ];
 
   /// Paints [color] through [coverage], which spans the whole silhouette.
-  static Float64List _solid(ComposeRgb color, Float64List coverage, EffectCoverage silhouette, SampleGrid tile) =>
-      PlaneFill.solid(
-        Float64List(tile.width * tile.height * 4),
-        [color.$1, color.$2, color.$3],
-        1,
-        coverage: _crop(coverage, silhouette, tile),
-      );
+  static Float64List _solid(ComposeRgb color, Float64List coverage, EffectCoverage silhouette, SampleGrid tile) => PlaneFill.solid(
+    Float64List(tile.width * tile.height * 4),
+    [color.$1, color.$2, color.$3],
+    1,
+    coverage: _crop(coverage, silhouette, tile),
+  );
 }
 
 /// Operations per sample of a dilation followed by a Gaussian.
@@ -313,7 +318,9 @@ final class ComposeShadow extends ComposeEffect {
     _range(distance, _maximumDistance, 'distance');
     _range(noise, 1, 'noise');
     _color(color);
-    if (!angle.isFinite) throw ArgumentError.value(angle, 'angle');
+    if (!angle.isFinite) {
+      throw ArgumentError.value(angle, 'angle');
+    }
   }
 
   @override
@@ -423,7 +430,9 @@ final class ComposeGlow extends ComposeEffect {
         : (Float64List(coverage.length)..fillRange(0, coverage.length, 1));
     silhouette.noise(limit, noise);
     if (sample == null) {
-      if (inner) AlphaCoverage.intersect(limit, silhouette.alpha);
+      if (inner) {
+        AlphaCoverage.intersect(limit, silhouette.alpha);
+      }
       return _single(ComposeEffect._solid(color, limit, silhouette, tile));
     }
     final Float64List pixels = PlaneFill.ramp(
@@ -455,8 +464,7 @@ final class ComposeOverlay extends ComposeEffect {
   double get cost => 40;
 
   @override
-  Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile) =>
-      _single(CompositePlanes.mask(fill._render(tile), ComposeEffect._crop(silhouette.alpha, silhouette, tile), 4));
+  Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile) => _single(CompositePlanes.mask(fill._render(tile), ComposeEffect._crop(silhouette.alpha, silhouette, tile), 4));
 }
 
 /// A soft sheen from two opposite copies of the silhouette.
@@ -492,7 +500,9 @@ final class ComposeSatin extends ComposeEffect {
   }) {
     _range(size, _maximumSize, 'size');
     _range(distance, _maximumDistance, 'distance');
-    if (!angle.isFinite) throw ArgumentError.value(angle, 'angle');
+    if (!angle.isFinite) {
+      throw ArgumentError.value(angle, 'angle');
+    }
     _color(color);
   }
 
@@ -611,7 +621,9 @@ final class ComposeBevel extends ComposeEffect {
     _range(outside, _maximumSize, 'outside');
     _range(inside, _maximumSize, 'inside');
     _range(altitude, 90, 'altitude');
-    if (!angle.isFinite || !textureDepth.isFinite) throw ArgumentError('Invalid relief.');
+    if (!angle.isFinite || !textureDepth.isFinite) {
+      throw ArgumentError('Invalid relief.');
+    }
     _color(highlight);
     _color(shadow);
   }
@@ -634,7 +646,9 @@ final class ComposeBevel extends ComposeEffect {
 
   @override
   Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile) sync* {
-    if (size <= 0 || depth <= 0 || area == .stroke && outside + inside <= 0) return;
+    if (size <= 0 || depth <= 0 || area == .stroke && outside + inside <= 0) {
+      return;
+    }
     final Iterable<({bool highlight, Float64List coverage})> sides = silhouette.bevel(
       area: area,
       size: size,
@@ -658,11 +672,15 @@ final class ComposeBevel extends ComposeEffect {
       );
     }
     final ComposePattern? pattern = texture;
-    if (pattern == null || textureDepth == 0) return;
+    if (pattern == null || textureDepth == 0) {
+      return;
+    }
     final Float64List straight = pattern._render(tile);
     for (int offset = 0; offset < straight.length; offset += 4) {
       final double alpha = straight[offset + 3];
-      if (alpha <= 0) continue;
+      if (alpha <= 0) {
+        continue;
+      }
       for (int channel = 0; channel < 3; channel++) {
         straight[offset + channel] /= alpha;
       }

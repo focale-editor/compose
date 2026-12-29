@@ -78,7 +78,9 @@ final class LayerPlan<T extends Object> {
     required LayerRules Function(T layer) rules,
     bool topFirst = false,
   }) {
-    if (length < 0) throw RangeError.value(length, 'length');
+    if (length < 0) {
+      throw RangeError.value(length, 'length');
+    }
     final List<LayerStep<T>> steps = [];
     final List<T> clipped = [];
     T? base;
@@ -87,17 +89,23 @@ final class LayerPlan<T extends Object> {
 
     /// Retires a run when the next base starts or the group ends.
     void finish() {
-      if (base case final T layer) steps.add(LayerStep._(index, layer, clipped, current));
+      if (base case final T layer) {
+        steps.add(LayerStep._(index, layer, clipped, current));
+      }
       clipped.clear();
     }
 
     for (int position = 0; position < length; position++) {
       final int slot = topFirst ? length - 1 - position : position;
       final T? layer = layerAt(slot);
-      if (layer == null) continue;
+      if (layer == null) {
+        continue;
+      }
       final LayerRules rule = rules(layer);
       if (rule.clipped) {
-        if (base != null && current.acceptsClipping && rule.visible) clipped.add(layer);
+        if (base != null && current.acceptsClipping && rule.visible) {
+          clipped.add(layer);
+        }
         continue;
       }
       finish();

@@ -28,8 +28,7 @@ final class InverseTransform {
   const InverseTransform({this.a = 1, this.b = 0, this.c = 0, this.d = 1, this.tx = 0, this.ty = 0});
 
   /// Whether integer-aligned planes can be copied without interpolation.
-  bool get isIntegerTranslation =>
-      a == 1 && b == 0 && c == 0 && d == 1 && tx == tx.roundToDouble() && ty == ty.roundToDouble();
+  bool get isIntegerTranslation => a == 1 && b == 0 && c == 0 && d == 1 && tx == tx.roundToDouble() && ty == ty.roundToDouble();
 }
 
 /// Spatial sampling of premultiplied planes, including masks and HDR channels.
@@ -46,12 +45,7 @@ abstract final class PlaneSampler {
     final int sourceHeight = source.height;
     final int width = region.width;
     final int height = region.height;
-    if (channels < 1 ||
-        width < 0 ||
-        height < 0 ||
-        sourceWidth < 0 ||
-        sourceHeight < 0 ||
-        input.length != sourceWidth * sourceHeight * channels) {
+    if (channels < 1 || width < 0 || height < 0 || sourceWidth < 0 || sourceHeight < 0 || input.length != sourceWidth * sourceHeight * channels) {
       throw ArgumentError('Invalid sample grid or channel count.');
     }
     final Float64List result = Float64List(width * height * channels);
@@ -63,7 +57,9 @@ abstract final class PlaneSampler {
         final int top = dy.toInt();
         final int start = math.max(0, -left);
         final int count = (math.min(width, sourceWidth - left) - start) * channels;
-        if (count <= 0) return result;
+        if (count <= 0) {
+          return result;
+        }
         final int bottom = math.min(height, sourceHeight - top);
         for (int y = math.max(0, -top); y < bottom; y++) {
           final int origin = ((top + y) * sourceWidth + left + start) * channels;

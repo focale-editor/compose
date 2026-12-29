@@ -29,7 +29,9 @@ abstract final class AlphaCoverage {
     for (int i = 0; i < coverage.length; i++) {
       final int base = i * channels;
       double value = channels == 2 ? pixels[base] : luminance(pixels[base], pixels[base + 1], pixels[base + 2]);
-      if (whiteBackground) value += 1 - pixels[base + channels - 1];
+      if (whiteBackground) {
+        value += 1 - pixels[base + channels - 1];
+      }
       value = value.clamp(0, 1);
       coverage[i] = inverted ? 1 - value : value;
     }
@@ -46,7 +48,9 @@ abstract final class AlphaCoverage {
 
   /// Intersects coverage with another silhouette, optionally taking its exterior.
   static void intersect(Float64List coverage, Float64List mask, {bool outside = false}) {
-    if (coverage.length != mask.length) throw ArgumentError('Mismatched mask sizes.');
+    if (coverage.length != mask.length) {
+      throw ArgumentError('Mismatched mask sizes.');
+    }
     for (int pixel = 0; pixel < coverage.length; pixel++) {
       coverage[pixel] *= outside ? 1 - mask[pixel] : mask[pixel];
     }
@@ -58,7 +62,9 @@ abstract final class AlphaCoverage {
   /// per axis, independent of radius. Exterior samples remain transparent.
   static Float64List morphology(Float64List alpha, int width, int height, double radius, {bool shrink = false}) {
     _check(alpha, width, height);
-    if (!radius.isFinite) throw ArgumentError.value(radius, 'radius');
+    if (!radius.isFinite) {
+      throw ArgumentError.value(radius, 'radius');
+    }
     if (radius <= 0 || alpha.isEmpty) {
       return Float64List.fromList(alpha);
     }
@@ -108,9 +114,7 @@ abstract final class AlphaCoverage {
         head++;
       }
       final double sample = input[start + queue[head] * stride];
-      output[start + position * stride] = shrink
-          ? math.min(position < reach || position + reach >= length ? 0 : 1, sample)
-          : math.max(0, sample);
+      output[start + position * stride] = shrink ? math.min(position < reach || position + reach >= length ? 0 : 1, sample) : math.max(0, sample);
     }
   }
 
@@ -171,7 +175,9 @@ final class GaussianPass {
   /// Allocates one intermediate plane and one result.
   factory GaussianPass(Float64List input, int width, int height, double sigma) {
     _check(input, width, height);
-    if (!sigma.isFinite || sigma <= 0 || sigma > 65536) throw ArgumentError.value(sigma, 'sigma');
+    if (!sigma.isFinite || sigma <= 0 || sigma > 65536) {
+      throw ArgumentError.value(sigma, 'sigma');
+    }
     return GaussianPass._(input, width, height, sigma);
   }
 

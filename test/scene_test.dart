@@ -142,8 +142,7 @@ void main() {
   });
 
   test('estimated work covers entire intersecting tiles and their effect margins', () {
-    double work(ComposeRegion bounds, [List<ComposeEffect> effects = const []]) =>
-        Composition([_red(bounds, effects: effects)]).estimateWork(width: 256, height: 128);
+    double work(ComposeRegion bounds, [List<ComposeEffect> effects = const []]) => Composition([_red(bounds, effects: effects)]).estimateWork(width: 256, height: 128);
     final ComposeRegion full = ComposeRegion(width: 256, height: 128);
     expect(work(ComposeRegion(left: 256, width: 10, height: 10)), 0);
     expect(work(ComposeRegion(width: 128, height: 128)), work(full) / 2);

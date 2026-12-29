@@ -28,9 +28,7 @@ void main() {
     final EffectExtent inner = EffectExtent.blur(size: 6, distance: 3, interior: true);
     expect(inner.input, 15);
     expect(inner.output, 0);
-    final EffectExtent combined = inner
-        .union(EffectExtent.blur(size: 2, distance: 1))
-        .union(const EffectExtent.stroke(5));
+    final EffectExtent combined = inner.union(EffectExtent.blur(size: 2, distance: 1)).union(const EffectExtent.stroke(5));
     expect(combined.input, 15);
     expect(combined.output, 5);
     final EffectExtent bevel = EffectExtent.bevel(size: 3, depth: -4, soften: 2);
@@ -116,8 +114,7 @@ void main() {
       opacity: .5,
       preserveAlpha: false,
       map: (samples) => samples,
-      blend: (target, source, effect, {required opacity, required local, required preserveAlpha}) =>
-          CompositePlanes.over(target, source, opacity: opacity, preserveAlpha: preserveAlpha),
+      blend: (target, source, effect, {required opacity, required local, required preserveAlpha}) => CompositePlanes.over(target, source, opacity: opacity, preserveAlpha: preserveAlpha),
     );
     expect(output, [.25, 0, 0, .25]);
   });
@@ -149,7 +146,9 @@ void main() {
       map: (samples) => samples,
       blend: (target, source, effect, {required opacity, required local, required preserveAlpha}) {
         calls.add((effect?.stage, opacity));
-        if (effect == null) target[0] = 1;
+        if (effect == null) {
+          target[0] = 1;
+        }
         return target;
       },
     );

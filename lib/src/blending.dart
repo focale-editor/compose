@@ -74,7 +74,9 @@ enum ExtendedBlend {
     final double high = base.reduce(math.max);
     final double topHigh = top.reduce(math.max);
     final double range = topHigh - top.reduce(math.min);
-    if (range.abs() < 1e-6) return base;
+    if (range.abs() < 1e-6) {
+      return base;
+    }
     final double ratio = (high - base.reduce(math.min)) / range;
     return [for (final double value in top) high + (value - topHigh) * ratio];
   }
@@ -83,7 +85,10 @@ enum ExtendedBlend {
   static List<double> _value(List<double> base, List<double> top) {
     final double high = base.reduce(math.max);
     final double topHigh = top.reduce(math.max);
-    return [for (final double value in base) high.abs() < 1e-6 ? topHigh : value * topHigh / high];
+    return [
+      for (final double value in base)
+        if (high.abs() < 1e-6) topHigh else value * topHigh / high,
+    ];
   }
 }
 
@@ -107,12 +112,10 @@ final class TransferCurve {
   const TransferCurve({required this.linearize, required this.encode});
 
   /// Linearizes sRGB symmetrically around zero.
-  static double _linearize(double value, int channel) =>
-      value.abs() <= .04045 ? value / 12.92 : value.sign * math.pow((value.abs() + .055) / 1.055, 2.4).toDouble();
+  static double _linearize(double value, int channel) => value.abs() <= .04045 ? value / 12.92 : value.sign * math.pow((value.abs() + .055) / 1.055, 2.4).toDouble();
 
   /// Encodes sRGB symmetrically around zero.
-  static double _encode(double value, int channel) =>
-      value.abs() <= .0031308 ? value * 12.92 : value.sign * (1.055 * math.pow(value.abs(), 1 / 2.4).toDouble() - .055);
+  static double _encode(double value, int channel) => value.abs() <= .0031308 ? value * 12.92 : value.sign * (1.055 * math.pow(value.abs(), 1 / 2.4).toDouble() - .055);
 
   /// Linearizes sRGB with a straight negative part.
   static double _linearizeToe(double value, int channel) => value < 0 ? value / 12.92 : _linearize(value, channel);
@@ -157,6 +160,5 @@ final class LayerBlending {
   /// Rules for the lowest layer of an isolated stack.
   ///
   /// Without a backdrop, [clipToBackdrop] would erase the layer.
-  LayerBlending get isolated =>
-      clipToBackdrop ? LayerBlending(linearComposite: linearComposite, transfer: transfer) : this;
+  LayerBlending get isolated => clipToBackdrop ? LayerBlending(linearComposite: linearComposite, transfer: transfer) : this;
 }

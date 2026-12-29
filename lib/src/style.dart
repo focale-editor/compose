@@ -83,41 +83,49 @@ final class StylePlan {
     })
     blend,
   }) {
-    if (channels < 2 ||
-        fill.length % channels != 0 ||
-        fill.length != shape.length ||
-        effects.any((effect) => effect.pixels.length != fill.length)) {
+    if (channels < 2 || fill.length % channels != 0 || fill.length != shape.length || effects.any((effect) => effect.pixels.length != fill.length)) {
       throw ArgumentError('Incompatible effect planes.');
     }
+    Float64List styledFill = fill;
     final List<T> interior = [];
     bool normalPrefix = true;
     for (final T effect in effects) {
-      if (mask != null) CompositePlanes.mask(effect.pixels, mask, channels);
+      if (mask != null) {
+        CompositePlanes.mask(effect.pixels, mask, channels);
+      }
       final bool overlay = effect.stage == .overlay;
-      if (!overlay && effect.stage != .interior) continue;
-      if (overlay && effect.mode != .normal) normalPrefix = false;
+      if (!overlay && effect.stage != .interior) {
+        continue;
+      }
+      if (overlay && effect.mode != .normal) {
+        normalPrefix = false;
+      }
       final bool replace = overlay && effect.mode == .normal && recolor && (groupInterior || normalPrefix);
       if (replace) {
         // Source-atop already accounts for fractional coverage at the edge.
         for (int offset = 0; offset < effect.pixels.length; offset += channels) {
           final double alpha = shape[offset + channels - 1];
-          if (alpha <= 0) continue;
+          if (alpha <= 0) {
+            continue;
+          }
           for (int channel = 0; channel < channels; channel++) {
             effect.pixels[offset + channel] /= alpha;
           }
         }
       }
       if (replace || groupInterior) {
-        fill = blend(fill, effect.pixels, effect, opacity: effect.opacity, local: true, preserveAlpha: replace);
+        styledFill = blend(styledFill, effect.pixels, effect, opacity: effect.opacity, local: true, preserveAlpha: replace);
       } else {
         interior.add(effect);
       }
     }
 
+    Float64List output = destination;
+
     /// Maps each independent effect only when its destination is ready.
     void paint(T effect, double scale) {
-      destination = blend(
-        destination,
+      output = blend(
+        output,
         map(effect.pixels),
         effect,
         opacity: effect.opacity * scale,
@@ -127,22 +135,26 @@ final class StylePlan {
     }
 
     for (final T effect in effects) {
-      if (effect.stage == .behind) paint(effect, opacity);
+      if (effect.stage == .behind) {
+        paint(effect, opacity);
+      }
     }
-    final Float64List? before = groupOpacity ? Float64List.fromList(destination) : null;
+    final Float64List? before = groupOpacity ? Float64List.fromList(output) : null;
     final double strength = groupOpacity ? 1 : opacity;
-    destination = blend(destination, map(fill), null, opacity: strength, local: false, preserveAlpha: preserveAlpha);
+    output = blend(output, map(styledFill), null, opacity: strength, local: false, preserveAlpha: preserveAlpha);
     for (final T effect in interior) {
       paint(effect, strength);
     }
     if (before != null) {
-      for (int i = 0; i < destination.length; i++) {
-        destination[i] = before[i] + (destination[i] - before[i]) * opacity;
+      for (int i = 0; i < output.length; i++) {
+        output[i] = before[i] + (output[i] - before[i]) * opacity;
       }
     }
     for (final T effect in effects) {
-      if (effect.stage == .above) paint(effect, opacity);
+      if (effect.stage == .above) {
+        paint(effect, opacity);
+      }
     }
-    return destination;
+    return output;
   }
 }

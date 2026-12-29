@@ -52,8 +52,7 @@ final class EffectCoverage {
   }
 
   /// Computes the relief displacement at the authored light altitude.
-  static double reliefDistance(double size, double depth, double altitude) =>
-      size * depth.abs() * (1 - altitude / 90).clamp(0.15, 1);
+  static double reliefDistance(double size, double depth, double altitude) => size * depth.abs() * (1 - altitude / 90).clamp(0.15, 1);
 
   /// Translates a silhouette in the direction opposite to the light.
   Float64List _shift(Float64List samples, double angle, double distance) {
@@ -84,9 +83,13 @@ final class EffectCoverage {
     bool invert = false,
     bool preserveZero = false,
   }) {
-    if (contour == null && !invert) return;
+    if (contour == null && !invert) {
+      return;
+    }
     for (int i = 0; i < coverage.length; i++) {
-      if (preserveZero && coverage[i] == 0) continue;
+      if (preserveZero && coverage[i] == 0) {
+        continue;
+      }
       final double value = invert ? 1 - coverage[i] : coverage[i];
       coverage[i] = contour == null ? value : contour(value);
     }
@@ -94,11 +97,14 @@ final class EffectCoverage {
 
   /// Applies reproducible effect noise in absolute layer coordinates.
   void noise(Float64List coverage, double amount) {
-    if (coverage.length != alpha.length) throw ArgumentError('Invalid noise plane.');
-    if (amount <= 0) return;
+    if (coverage.length != alpha.length) {
+      throw ArgumentError('Invalid noise plane.');
+    }
+    if (amount <= 0) {
+      return;
+    }
     for (int i = 0; i < coverage.length; i++) {
-      coverage[i] *=
-          1 - amount * BlendMath.dissolveNoise(grid.left.toInt() + i % grid.width, grid.top.toInt() + i ~/ grid.width);
+      coverage[i] *= 1 - amount * BlendMath.dissolveNoise(grid.left.toInt() + i % grid.width, grid.top.toInt() + i ~/ grid.width);
     }
   }
 
@@ -116,7 +122,9 @@ final class EffectCoverage {
     final Float64List result = _shift(_grow(spread, size, shrink: inner), angle, distance);
     _shape(result, contour, invert: inner, preserveZero: !inner);
     noise(result, noiseAmount);
-    if (inner || knockout) AlphaCoverage.intersect(result, alpha, outside: !inner);
+    if (inner || knockout) {
+      AlphaCoverage.intersect(result, alpha, outside: !inner);
+    }
     return result;
   }
 
@@ -171,7 +179,9 @@ final class EffectCoverage {
     double outside = 0,
     double inside = 0,
   }) sync* {
-    if (size <= 0 || depth <= 0) return;
+    if (size <= 0 || depth <= 0) {
+      return;
+    }
     final double reach = reliefDistance(size, depth, altitude);
     final double sigma = (size * softness + soften) / 2;
     final double growth = area._growth(size, outside);
@@ -179,15 +189,15 @@ final class EffectCoverage {
     final Float64List shape = AlphaCoverage.gaussian(grown, grid.width, grid.height, sigma);
     final Float64List shaped = Float64List.fromList(shape);
     _shape(shaped, contour);
-    final Float64List? stroke = area == .stroke
-        ? AlphaCoverage.stroke(alpha, grid.width, grid.height, outside, inside)
-        : null;
+    final Float64List? stroke = area == .stroke ? AlphaCoverage.stroke(alpha, grid.width, grid.height, outside, inside) : null;
     for (final bool highlight in [true, false]) {
       final Float64List displaced = _shift(shape, angle, highlight == inward ? -reach : reach);
       final Float64List coverage = Float64List(alpha.length);
       for (int i = 0; i < coverage.length; i++) {
         // Either the profile or the gloss curve can lift zero.
-        if (shape[i] == 0) continue;
+        if (shape[i] == 0) {
+          continue;
+        }
         final double band = gloss(shaped[i] * (1 - displaced[i]));
         coverage[i] =
             band *
@@ -204,7 +214,9 @@ final class EffectCoverage {
 
   /// Computes one band of a stroke gradient between signed contour distances.
   void ring(Float64List output, {required double inner, required double outer}) {
-    if (output.length != alpha.length || identical(output, alpha)) throw ArgumentError('Invalid ring buffer.');
+    if (output.length != alpha.length || identical(output, alpha)) {
+      throw ArgumentError('Invalid ring buffer.');
+    }
     final Float64List upper = AlphaCoverage.morphology(alpha, grid.width, grid.height, outer.abs(), shrink: outer < 0);
     final Float64List lower = AlphaCoverage.morphology(alpha, grid.width, grid.height, inner.abs(), shrink: inner < 0);
     for (int i = 0; i < output.length; i++) {
@@ -233,7 +245,9 @@ final class EffectCoverage {
   /// multiply, then the other one with screen. A negative [depth] inverts the
   /// relief, like [invert].
   static Float64List texture(Float64List pattern, {required double depth, required bool invert, required bool darken}) {
-    if (pattern.length % 4 != 0) throw ArgumentError('Expected straight RGBA samples.');
+    if (pattern.length % 4 != 0) {
+      throw ArgumentError('Expected straight RGBA samples.');
+    }
     final double strength = depth.abs();
     final bool inverted = (depth < 0) != invert;
     final double bias = strength > 1
@@ -301,6 +315,5 @@ final class EffectExtent {
   }
 
   /// Combines independent effects over the same source silhouette.
-  EffectExtent union(EffectExtent other) =>
-      EffectExtent._(math.max(input, other.input), math.max(output, other.output));
+  EffectExtent union(EffectExtent other) => EffectExtent._(math.max(input, other.input), math.max(output, other.output));
 }

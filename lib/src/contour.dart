@@ -65,8 +65,7 @@ final class ContourCurve {
       throw const FormatException('A contour needs at most 256 finite control points.');
     }
     final List<ContourPoint> sorted = [
-      for (final ContourPoint point in source)
-        ContourPoint(point.x.clamp(0.0, 1.0), point.y.clamp(0.0, 1.0), corner: point.corner),
+      for (final ContourPoint point in source) ContourPoint(point.x.clamp(0.0, 1.0), point.y.clamp(0.0, 1.0), corner: point.corner),
     ]..sort((first, second) => first.x.compareTo(second.x));
     final List<ContourPoint> cleaned = [];
     for (final ContourPoint point in sorted) {
@@ -116,16 +115,12 @@ final class ContourCurve {
     final double t = (input - start.x) / width;
     final double a = 1 - t;
     final Float64List second = _derivatives[this] ??= _compileDerivatives();
-    return (a * start.y +
-            t * end.y +
-            ((a * a * a - a) * second[lower] + (t * t * t - t) * second[upper]) * width * width / 6)
-        .clamp(0.0, 1.0);
+    return (a * start.y + t * end.y + ((a * a * a - a) * second[lower] + (t * t * t - t) * second[upper]) * width * width / 6).clamp(0.0, 1.0);
   }
 
   /// Returns a copy with [point] added, replacing any point at the same x.
   ContourCurve withPoint(ContourPoint point) {
-    if (points.length >= maximumPointCount &&
-        !points.any((existing) => (existing.x - point.x.clamp(0.0, 1.0)).abs() < 1e-6)) {
+    if (points.length >= maximumPointCount && !points.any((existing) => (existing.x - point.x.clamp(0.0, 1.0)).abs() < 1e-6)) {
       return this;
     }
     return ContourCurve([...points.where((existing) => (existing.x - point.x.clamp(0.0, 1.0)).abs() >= 1e-6), point]);
@@ -151,26 +146,19 @@ final class ContourCurve {
     return ContourCurve._(
       List.unmodifiable([
         for (int position = 0; position < points.length; position++)
-          if (position == index)
-            ContourPoint(clampedX, y.clamp(0.0, 1.0), corner: current.corner)
-          else
-            points[position],
+          if (position == index) ContourPoint(clampedX, y.clamp(0.0, 1.0), corner: current.corner) else points[position],
       ]),
     );
   }
 
   /// Returns a copy without the interior point at [index]; endpoints are kept.
-  ContourCurve withoutPointAt(int index) =>
-      index <= 0 || index >= points.length - 1 ? this : ContourCurve._(List.unmodifiable([...points]..removeAt(index)));
+  ContourCurve withoutPointAt(int index) => index <= 0 || index >= points.length - 1 ? this : ContourCurve._(List.unmodifiable([...points]..removeAt(index)));
 
   /// Returns a copy where the point at [index] is a corner when [corner] is true.
   ContourCurve withCorner(int index, {required bool corner}) => ContourCurve._(
     List.unmodifiable([
       for (int position = 0; position < points.length; position++)
-        if (position == index)
-          ContourPoint(points[position].x, points[position].y, corner: corner)
-        else
-          points[position],
+        if (position == index) ContourPoint(points[position].x, points[position].y, corner: corner) else points[position],
     ]),
   );
 
@@ -230,9 +218,7 @@ final class ContourCurve {
       final double sigma = (run[index].x - run[index - 1].x) / (run[index + 1].x - run[index - 1].x);
       final double pivot = sigma * second[index - 1] + 2;
       second[index] = (sigma - 1) / pivot;
-      final double slope =
-          (run[index + 1].y - run[index].y) / (run[index + 1].x - run[index].x) -
-          (run[index].y - run[index - 1].y) / (run[index].x - run[index - 1].x);
+      final double slope = (run[index + 1].y - run[index].y) / (run[index + 1].x - run[index].x) - (run[index].y - run[index - 1].y) / (run[index].x - run[index - 1].x);
       scratch[index] = (6 * slope / (run[index + 1].x - run[index - 1].x) - sigma * scratch[index - 1]) / pivot;
     }
     for (int index = count - 2; index >= 0; index--) {
@@ -243,10 +229,16 @@ final class ContourCurve {
 
   @override
   bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! ContourCurve || other.points.length != points.length) return false;
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! ContourCurve || other.points.length != points.length) {
+      return false;
+    }
     for (int index = 0; index < points.length; index++) {
-      if (other.points[index] != points[index]) return false;
+      if (other.points[index] != points[index]) {
+        return false;
+      }
     }
     return true;
   }

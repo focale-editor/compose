@@ -89,8 +89,7 @@ enum ComposeMode {
 }
 
 /// Applies a separable operation to all three components.
-ComposeRgb _perChannel(ComposeRgb base, ComposeRgb top, double Function(double base, double top) blend) =>
-    (blend(base.$1, top.$1), blend(base.$2, top.$2), blend(base.$3, top.$3));
+ComposeRgb _perChannel(ComposeRgb base, ComposeRgb top, double Function(double base, double top) blend) => (blend(base.$1, top.$1), blend(base.$2, top.$2), blend(base.$3, top.$3));
 
 /// Restricts a channel to display range.
 double _clamp(double value) => value <= 0 ? 0 : (value >= 1 ? 1 : value);
@@ -120,12 +119,7 @@ abstract final class BlendMath {
 
   /// Whether a blend depends on the whole colour rather than one component.
   static bool usesWholeColor(ComposeMode mode) => switch (mode) {
-    ComposeMode.hue ||
-    ComposeMode.saturation ||
-    ComposeMode.color ||
-    ComposeMode.luminosity ||
-    ComposeMode.darkerColor ||
-    ComposeMode.lighterColor => true,
+    ComposeMode.hue || ComposeMode.saturation || ComposeMode.color || ComposeMode.luminosity || ComposeMode.darkerColor || ComposeMode.lighterColor => true,
     _ => false,
   };
 

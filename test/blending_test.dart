@@ -102,8 +102,7 @@ void main() {
   });
 
   test('a gradient table follows its curve across a hard edge', () {
-    void curve(double position, Float64List output) =>
-        output.setAll(0, [position * position, position < .3 ? 0 : 1, 1 - position, 1]);
+    void curve(double position, Float64List output) => output.setAll(0, [position * position, if (position < .3) 0 else 1, 1 - position, 1]);
     final GradientCurveTable table = GradientCurveTable(4, curve, breakpoints: const [.3]);
     final Float64List expected = Float64List(4);
     final Float64List actual = Float64List(4);

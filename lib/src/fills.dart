@@ -26,7 +26,9 @@ enum GradientField {
   /// Returns an unclamped parameter at a displacement from the start point.
   double position(double x, double y, double dx, double dy) {
     final double squareLength = dx * dx + dy * dy;
-    if (squareLength == 0) return 0;
+    if (squareLength == 0) {
+      return 0;
+    }
     switch (this) {
       case .linear:
         return (x * dx + y * dy) / squareLength;
@@ -77,9 +79,7 @@ abstract final class PlaneFill {
   /// Fills a premultiplied plane with a straight process colour and optional mask.
   static Float64List solid(Float64List output, List<double> color, double opacity, {Float64List? coverage}) {
     final int channels = color.length + 1;
-    if (color.isEmpty ||
-        output.length % channels != 0 ||
-        coverage != null && coverage.length * channels != output.length) {
+    if (color.isEmpty || output.length % channels != 0 || coverage != null && coverage.length * channels != output.length) {
       throw ArgumentError('Invalid colour or coverage plane.');
     }
     for (int offset = 0; offset < output.length; offset += channels) {
@@ -116,7 +116,9 @@ abstract final class PlaneFill {
         // Apply translation last to keep tile boundaries numerically stable.
         final double x = inverse.a * px + inverse.c * py + inverse.tx;
         final double y = inverse.b * px + inverse.d * py + inverse.ty;
-        if (clip != null && !(x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom)) continue;
+        if (clip != null && !(x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom)) {
+          continue;
+        }
         sample(x, y, px, py, straight);
         _store(output, offset, straight, straight[channels - 1]);
       }
@@ -144,7 +146,9 @@ abstract final class PlaneFill {
     final int left = region.left.toInt();
     final int top = region.top.toInt();
     for (int pixel = 0; pixel < coverage.length; pixel++) {
-      if (coverage[pixel] <= 0) continue;
+      if (coverage[pixel] <= 0) {
+        continue;
+      }
       final int x = left + pixel % region.width;
       final int y = top + pixel ~/ region.width;
       final double noise = (math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
@@ -167,7 +171,9 @@ abstract final class PlaneFill {
   ///
   /// The result is straight RGBA after filtering with premultiplied weights.
   static (double, double, double, double) pattern(Uint8List rgba, int width, int height, double x, double y) {
-    if (width <= 0 || height <= 0 || rgba.length != width * height * 4) throw ArgumentError('Invalid pattern tile.');
+    if (width <= 0 || height <= 0 || rgba.length != width * height * 4) {
+      throw ArgumentError('Invalid pattern tile.');
+    }
     final int left = (x - 0.5).floor();
     final int top = (y - 0.5).floor();
     final double fx = x - 0.5 - left;

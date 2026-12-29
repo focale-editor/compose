@@ -187,9 +187,7 @@ abstract final class AdjustmentOps {
     // two primaries it is made of.
     const primaryWeight = [0, 2, 4];
     const secondaryWeight = [3, 5, 1];
-    return white +
-        secondaryAmount * weights[secondaryWeight[secondary]] +
-        primaryAmount * weights[primaryWeight[primary]];
+    return white + secondaryAmount * weights[secondaryWeight[secondary]] + primaryAmount * weights[primaryWeight[primary]];
   }
 
   /// Boosts the colours that are least saturated, leaving the rest alone.
@@ -289,9 +287,7 @@ abstract final class AdjustmentOps {
     final (tr, tg, tb) = target;
     final double distance = math.max((r - tr).abs(), math.max((g - tg).abs(), (b - tb).abs())) * 255;
     if (fuzziness <= 0) {
-      return distance <= 0
-          ? hueSaturation(color, hueTurns: hueTurns, saturation: saturation, lightness: lightness)
-          : color;
+      return distance <= 0 ? hueSaturation(color, hueTurns: hueTurns, saturation: saturation, lightness: lightness) : color;
     }
 
     final double weight = clamp01(1 - distance / fuzziness);
@@ -372,9 +368,7 @@ final class MatchColorTransfer {
     required double fade,
     required bool neutralize,
   }) {
-    double scaleOf(int channel) => targetDeviation[channel] <= flatDeviation
-        ? 1
-        : sourceDeviation[channel] / targetDeviation[channel] * colorIntensity;
+    double scaleOf(int channel) => targetDeviation[channel] <= flatDeviation ? 1 : sourceDeviation[channel] / targetDeviation[channel] * colorIntensity;
     final double redScale = scaleOf(0);
     final double greenScale = scaleOf(1);
     final double blueScale = scaleOf(2);

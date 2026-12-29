@@ -29,19 +29,16 @@ final class ComposeRegion {
 
   /// Defines an integer region in output pixels.
   ComposeRegion({this.left = 0, this.top = 0, required this.width, required this.height}) {
-    if (width <= 0 || height <= 0) throw ArgumentError('Expected positive dimensions.');
+    if (width <= 0 || height <= 0) {
+      throw ArgumentError('Expected positive dimensions.');
+    }
   }
 
   /// Grows all edges equally to sample effects across adjacent tiles.
-  ComposeRegion _expand(int by) =>
-      by == 0 ? this : ComposeRegion(left: left - by, top: top - by, width: width + by * 2, height: height + by * 2);
+  ComposeRegion _expand(int by) => by == 0 ? this : ComposeRegion(left: left - by, top: top - by, width: width + by * 2, height: height + by * 2);
 
   /// Returns whether any pixel belongs to both regions.
-  bool intersects(ComposeRegion other) =>
-      left < other.left + other.width &&
-      top < other.top + other.height &&
-      left + width > other.left &&
-      top + height > other.top;
+  bool intersects(ComposeRegion other) => left < other.left + other.width && top < other.top + other.height && left + width > other.left && top + height > other.top;
 
   /// Copies the samples of this region out of a plane covering [source].
   Float64List _crop(ComposeRegion source, Float64List samples, int channels) {
@@ -56,7 +53,9 @@ final class ComposeRegion {
   void spans(ComposeRegion other, void Function(int target, int source, int length) copy) {
     final int start = math.max(left, other.left);
     final int count = math.min(left + width, other.left + other.width) - start;
-    if (count <= 0) return;
+    if (count <= 0) {
+      return;
+    }
     final int end = math.min(top + height, other.top + other.height);
     for (int y = math.max(top, other.top); y < end; y++) {
       copy((y - top) * width + start - left, (y - other.top) * other.width + start - other.left, count);
@@ -77,7 +76,9 @@ typedef ColorAdjustment = ComposeRgb Function(ComposeRgb color);
 abstract final class TileSources {
   /// Places straight row-major RGBA samples at their document coordinates.
   static TilePainter rgba8(ComposeRegion bounds, Uint8List bytes) {
-    if (bytes.length != bounds.width * bounds.height * 4) throw ArgumentError('Invalid RGBA dimensions.');
+    if (bytes.length != bounds.width * bounds.height * 4) {
+      throw ArgumentError('Invalid RGBA dimensions.');
+    }
     return (region, output) {
       region.spans(bounds, (target, source, length) {
         for (int i = 0; i < length; i++) {
@@ -103,34 +104,36 @@ abstract final class TileSources {
     required Uint8List Function() green,
     required Uint8List Function() blue,
     Uint8List Function()? alpha,
-  }) {
-    return (region, output) {
-      if (!region.intersects(bounds)) return;
-      final Uint8List r = red();
-      final Uint8List g = green();
-      final Uint8List b = blue();
-      final Uint8List? a = alpha?.call();
-      final int count = bounds.width * bounds.height;
-      if (r.length != count || g.length != count || b.length != count || a != null && a.length != count) {
-        throw ArgumentError('Invalid colour plane dimensions.');
+  }) => (region, output) {
+    if (!region.intersects(bounds)) {
+      return;
+    }
+    final Uint8List r = red();
+    final Uint8List g = green();
+    final Uint8List b = blue();
+    final Uint8List? a = alpha?.call();
+    final int count = bounds.width * bounds.height;
+    if (r.length != count || g.length != count || b.length != count || a != null && a.length != count) {
+      throw ArgumentError('Invalid colour plane dimensions.');
+    }
+    region.spans(bounds, (target, source, length) {
+      for (int i = 0; i < length; i++) {
+        final int src = source + i;
+        final int dst = (target + i) * 4;
+        final double opacity = (a?[src] ?? 255) / 255;
+        output[dst] = r[src] / 255 * opacity;
+        output[dst + 1] = g[src] / 255 * opacity;
+        output[dst + 2] = b[src] / 255 * opacity;
+        output[dst + 3] = opacity;
       }
-      region.spans(bounds, (target, source, length) {
-        for (int i = 0; i < length; i++) {
-          final int src = source + i;
-          final int dst = (target + i) * 4;
-          final double opacity = (a?[src] ?? 255) / 255;
-          output[dst] = r[src] / 255 * opacity;
-          output[dst + 1] = g[src] / 255 * opacity;
-          output[dst + 2] = b[src] / 255 * opacity;
-          output[dst + 3] = opacity;
-        }
-      });
-    };
-  }
+    });
+  };
 
   /// Samples a mask with a constant value outside its saved bounds.
   static TilePainter mask8(ComposeRegion bounds, Uint8List bytes, {int outside = 0, bool inverted = false}) {
-    if (bytes.length != bounds.width * bounds.height) throw ArgumentError('Invalid mask dimensions.');
+    if (bytes.length != bounds.width * bounds.height) {
+      throw ArgumentError('Invalid mask dimensions.');
+    }
     RangeError.checkValueInInterval(outside, 0, 255, 'outside');
     double value(int sample) => (inverted ? 255 - sample : sample) / 255;
     return (region, output) {
@@ -146,7 +149,9 @@ abstract final class TileSources {
 
 /// Checks a normalized opacity before rendering.
 void _opacity(double value) {
-  if (!value.isFinite || value < 0 || value > 1) throw ArgumentError.value(value, 'opacity');
+  if (!value.isFinite || value < 0 || value > 1) {
+    throw ArgumentError.value(value, 'opacity');
+  }
 }
 
 /// A layer's content and composition policy, independent of its file format.
@@ -263,13 +268,7 @@ final class ComposeLayer {
     bool passThrough = false,
     LayerRules rules = const LayerRules(),
   }) {
-    if (passThrough &&
-        (mode != .normal ||
-            rules.knockout ||
-            fillOpacity != 1 ||
-            effects.isNotEmpty ||
-            blendGate != null ||
-            blending != null)) {
+    if (passThrough && (mode != .normal || rules.knockout || fillOpacity != 1 || effects.isNotEmpty || blendGate != null || blending != null)) {
       throw ArgumentError('Pass-through groups require normal blending without effects or knockout.');
     }
     _opacity(opacity);
@@ -314,18 +313,20 @@ final class ComposeLayer {
 
   /// Rejects rules that no format combines with layer effects.
   void _checkBlending() {
-    if (blending != null && effects.isNotEmpty) throw ArgumentError('Effects require standard blending.');
+    if (blending != null && effects.isNotEmpty) {
+      throw ArgumentError('Effects require standard blending.');
+    }
   }
 
   /// Extra pixels read on each side of a tile to evaluate the effects.
-  late final int _halo = effects.isEmpty
-      ? 0
-      : effects.fold(EffectExtent.none, (extent, effect) => extent.union(effect.extent)).input.ceil() + 2;
+  late final int _halo = effects.isEmpty ? 0 : effects.fold(EffectExtent.none, (extent, effect) => extent.union(effect.extent)).input.ceil() + 2;
 
   /// Reads an optional mask into a fresh tile.
   Float64List? _coverage(ComposeRegion tile) {
     final TilePainter? read = mask;
-    if (read == null) return null;
+    if (read == null) {
+      return null;
+    }
     final Float64List coverage = Float64List(tile.width * tile.height);
     read(tile, coverage);
     return coverage;
@@ -335,7 +336,9 @@ final class ComposeLayer {
   Float64List _source(ComposeRegion region) {
     final Float64List pixels = Float64List(region.width * region.height * 4);
     paint(region, pixels);
-    if (_coverage(region) case final Float64List coverage) CompositePlanes.mask(pixels, coverage, 4);
+    if (_coverage(region) case final Float64List coverage) {
+      CompositePlanes.mask(pixels, coverage, 4);
+    }
     return pixels;
   }
 
@@ -346,7 +349,9 @@ final class ComposeLayer {
   void _applyAdjustment(ComposeRegion tile, Float64List destination, ColorAdjustment adjust) {
     final Float64List changed = CompositePlanes.replacement(Float64List.fromList(destination), 4);
     for (int offset = 0; offset < changed.length; offset += 4) {
-      if (destination[offset + 3] <= 0) continue;
+      if (destination[offset + 3] <= 0) {
+        continue;
+      }
       final (double red, double green, double blue) = adjust((
         changed[offset],
         changed[offset + 1],
@@ -368,7 +373,9 @@ final class ComposeLayer {
     Float64List? prepared,
     bool hasBackdrop = true,
   }) {
-    if (opacity == 0) return;
+    if (opacity == 0) {
+      return;
+    }
     if (_passThrough case final Composition group when !preserveAlpha && clipped.isEmpty) {
       if (mask == null && opacity == 1) {
         group._paint(tile, destination, hasBackdrop: hasBackdrop);
@@ -379,7 +386,9 @@ final class ComposeLayer {
       }
       return;
     }
-    if (bounds?.intersects(tile._expand(_halo)) == false) return;
+    if (bounds?.intersects(tile._expand(_halo)) == false) {
+      return;
+    }
     if (_adjust case final ColorAdjustment adjust) {
       _applyAdjustment(tile, destination, adjust);
       return;
@@ -422,7 +431,9 @@ final class ComposeLayer {
     for (final ComposeLayer child in clipped) {
       child._apply(tile, fill, preserveAlpha: true);
     }
-    if (rules.knockout) CompositePlanes.erase(destination, CompositePlanes.alpha(fill, 4, opacity: opacity), 4);
+    if (rules.knockout) {
+      CompositePlanes.erase(destination, CompositePlanes.alpha(fill, 4, opacity: opacity), 4);
+    }
   }
 
   /// Blends one tile-sized plane at its document position.
@@ -467,9 +478,13 @@ final class ComposeLayer {
     if (_coverage(region) case final Float64List coverage) {
       tileMask = tile._crop(region, coverage, 1);
       CompositePlanes.mask(fill, tileMask, 4);
-      if (!maskHidesEffects) AlphaCoverage.intersect(alpha, coverage);
+      if (!maskHidesEffects) {
+        AlphaCoverage.intersect(alpha, coverage);
+      }
     }
-    if (alpha.every((value) => value == 0)) return;
+    if (alpha.every((value) => value == 0)) {
+      return;
+    }
     _finishFill(tile, destination, fill, clipped);
     if (fillOpacity != 1) {
       for (int i = 0; i < fill.length; i++) {
@@ -477,7 +492,9 @@ final class ComposeLayer {
       }
     }
     final Float64List? gate = blendGate?.coverage(fill, destination);
-    if (gate != null && groupInterior) CompositePlanes.mask(fill, gate, 4);
+    if (gate != null && groupInterior) {
+      CompositePlanes.mask(fill, gate, 4);
+    }
     final Float64List tileAlpha = tile._crop(region, alpha, 1);
     final SampleGrid tileGrid = (
       left: tile.left.toDouble(),
@@ -492,9 +509,7 @@ final class ComposeLayer {
       height: region.height,
     ));
     // The fill blends with the pixels below its own shadows and glows.
-    final Float64List? backdrop = mode != .normal && effects.any((effect) => effect.stage == .behind)
-        ? Float64List.fromList(destination)
-        : null;
+    final Float64List? backdrop = mode != .normal && effects.any((effect) => effect.stage == .behind) ? Float64List.fromList(destination) : null;
     StylePlan(
       groupInterior: groupInterior,
       hasBlendGate: gate != null,
@@ -547,7 +562,9 @@ final class Composition {
     bool composed = hasBackdrop;
     for (final LayerStep<ComposeLayer> step in plan.steps) {
       final ComposeLayer base = step.base;
-      if (base.opacity == 0) continue;
+      if (base.opacity == 0) {
+        continue;
+      }
       switch (step.policy) {
         case .none:
         case .grouped:
@@ -575,20 +592,20 @@ final class Composition {
   late final int _halo = layers.fold(0, (halo, layer) => math.max(halo, layer._halo + (layer._children?._halo ?? 0)));
 
   /// Resolves the same tile grid for estimation and rendering.
-  int _tileSize(int? requested) =>
-      RangeError.checkValueInInterval(requested ?? (_halo * 2).clamp(128, 512), 1, 1024, 'tileSize');
+  int _tileSize(int? requested) => RangeError.checkValueInInterval(requested ?? (_halo * 2).clamp(128, 512), 1, 1024, 'tileSize');
 
   /// Approximate number of arithmetic operations needed by [rgba8].
   ///
   /// Each intersecting tile is processed in full. Supply the same [tileSize]
   /// as for [rgba8] when overriding the default. No pixels are read.
-  double estimateWork({required int width, required int height, int? tileSize}) =>
-      _work(ComposeRegion(width: width, height: height), _tileSize(tileSize), 0);
+  double estimateWork({required int width, required int height, int? tileSize}) => _work(ComposeRegion(width: width, height: height), _tileSize(tileSize), 0);
 
   /// Counts intersecting tiles along one axis, clipping the last tile to the canvas.
   static ({int pixels, int count}) _span(int length, int tile, int start, int size) {
     final int end = math.min(start + size, length);
-    if (end <= 0 || start >= length) return (pixels: 0, count: 0);
+    if (end <= 0 || start >= length) {
+      return (pixels: 0, count: 0);
+    }
     final int first = math.max(0, start) ~/ tile;
     final int limit = (end + tile - 1) ~/ tile;
     return (pixels: math.min(length, limit * tile) - first * tile, count: limit - first);
@@ -598,14 +615,20 @@ final class Composition {
   double _work(ComposeRegion area, int tile, int inheritedHalo) {
     double total = 0;
     for (final LayerStep<ComposeLayer> step in plan.steps) {
-      if (step.base.opacity == 0) continue;
+      if (step.base.opacity == 0) {
+        continue;
+      }
       for (final ComposeLayer layer in [step.base, ...step.clipped]) {
-        if (layer.opacity == 0) continue;
+        if (layer.opacity == 0) {
+          continue;
+        }
         final int halo = inheritedHalo + layer._halo;
         final ComposeRegion extent = layer.bounds?._expand(halo) ?? area;
         final ({int pixels, int count}) x = _span(area.width, tile, extent.left, extent.width);
         final ({int pixels, int count}) y = _span(area.height, tile, extent.top, extent.height);
-        if (x.count == 0 || y.count == 0) continue;
+        if (x.count == 0 || y.count == 0) {
+          continue;
+        }
 
         // Blending uses the parent tile. Effects and child layers read its expanded source.
         double pixels(int margin) => (x.pixels + 2 * margin * x.count).toDouble() * (y.pixels + 2 * margin * y.count);
@@ -614,7 +637,9 @@ final class Composition {
           final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
           total += pixels(halo) * effects;
         }
-        if (layer._children case final Composition group) total += group._work(area, tile, halo);
+        if (layer._children case final Composition group) {
+          total += group._work(area, tile, halo);
+        }
       }
     }
     return total;
@@ -622,7 +647,9 @@ final class Composition {
 
   /// Cost per pixel of blending a layer over its backdrop.
   static double _blendCost(ComposeLayer layer) {
-    if (layer.blending != null) return 400;
+    if (layer.blending != null) {
+      return 400;
+    }
     return layer.mode == .normal && layer._adjust == null ? 40 : 100;
   }
 
@@ -639,18 +666,18 @@ final class Composition {
   /// [tileSize] pixels per axis plus an effect halo on each side. By default
   /// tiles grow with that halo, so wide effects do not repeat most of the work.
   Uint8List rgba8({required int width, required int height, required int maxPixels, int? tileSize}) {
-    tileSize = _tileSize(tileSize);
+    final int size = _tileSize(tileSize);
     if (width < 1 || height < 1 || maxPixels < 1 || width > maxPixels ~/ height) {
       throw ArgumentError('Output dimensions exceed the pixel budget.');
     }
     final Uint8List result = Uint8List(4 * width * height);
-    for (int y = 0; y < height; y += tileSize) {
-      for (int x = 0; x < width; x += tileSize) {
+    for (int y = 0; y < height; y += size) {
+      for (int x = 0; x < width; x += size) {
         final ComposeRegion tile = ComposeRegion(
           left: x,
           top: y,
-          width: math.min(tileSize, width - x),
-          height: math.min(tileSize, height - y),
+          width: math.min(size, width - x),
+          height: math.min(size, height - y),
         );
         final Float64List pixels = render(tile);
         for (int row = 0; row < tile.height; row++) {
@@ -658,7 +685,9 @@ final class Composition {
             final int src = (row * tile.width + col) * 4;
             final int dst = ((y + row) * width + x + col) * 4;
             final double alpha = pixels[src + 3];
-            if (alpha <= 0) continue;
+            if (alpha <= 0) {
+              continue;
+            }
             for (int c = 0; c < 3; c++) {
               result[dst + c] = (pixels[src + c] / alpha * 255).clamp(0, 255).round();
             }

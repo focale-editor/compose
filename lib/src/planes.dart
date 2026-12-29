@@ -21,7 +21,9 @@ abstract final class CompositePlanes {
 
   /// Reads the silhouette before applying any effects or group opacity.
   static Float64List alpha(Float64List pixels, int channels, {double opacity = 1}) {
-    if (channels < 2 || pixels.length % channels != 0) throw ArgumentError('Invalid pixel layout.');
+    if (channels < 2 || pixels.length % channels != 0) {
+      throw ArgumentError('Invalid pixel layout.');
+    }
     final Float64List coverage = Float64List(pixels.length ~/ channels);
     for (int i = 0; i < coverage.length; i++) {
       coverage[i] = pixels[(i + 1) * channels - 1] * opacity;
@@ -31,7 +33,9 @@ abstract final class CompositePlanes {
 
   /// Erases a knockout shape from all premultiplied components.
   static void erase(Float64List pixels, Float64List shape, int channels) {
-    if (channels < 2 || pixels.length != shape.length * channels) throw ArgumentError('Invalid knockout shape.');
+    if (channels < 2 || pixels.length != shape.length * channels) {
+      throw ArgumentError('Invalid knockout shape.');
+    }
     for (int i = 0; i < pixels.length; i++) {
       pixels[i] *= 1 - shape[i ~/ channels];
     }
@@ -58,7 +62,9 @@ abstract final class CompositePlanes {
 
   /// Prepares an adjusted backdrop for replacement while retaining its original alpha at blend time.
   static Float64List replacement(Float64List changed, int channels) {
-    if (channels < 2 || changed.length % channels != 0) throw ArgumentError('Invalid pixel layout.');
+    if (channels < 2 || changed.length % channels != 0) {
+      throw ArgumentError('Invalid pixel layout.');
+    }
     for (int offset = 0; offset < changed.length; offset += channels) {
       final double alpha = changed[offset + channels - 1];
       if (alpha > 0) {
@@ -84,11 +90,19 @@ abstract final class CompositePlanes {
     _validate(after, before, 4, null);
     for (int offset = 0; offset < after.length; offset += 4) {
       final double alpha = after[offset + 3];
-      if (alpha <= 0) continue;
+      if (alpha <= 0) {
+        continue;
+      }
       final double ratio = before[offset + 3] / alpha;
-      if (!red) after[offset] = before[offset] * ratio;
-      if (!green) after[offset + 1] = before[offset + 1] * ratio;
-      if (!blue) after[offset + 2] = before[offset + 2] * ratio;
+      if (!red) {
+        after[offset] = before[offset] * ratio;
+      }
+      if (!green) {
+        after[offset + 1] = before[offset + 1] * ratio;
+      }
+      if (!blue) {
+        after[offset + 2] = before[offset + 2] * ratio;
+      }
     }
   }
 
@@ -109,7 +123,9 @@ abstract final class CompositePlanes {
       final double originalAlpha = source[offset + alphaIndex];
       final double alpha = originalAlpha * opacity * (coverage?[offset ~/ channels] ?? 1);
       final double baseAlpha = destination[offset + alphaIndex];
-      if (alpha <= 0 || preserveAlpha && baseAlpha <= 0) continue;
+      if (alpha <= 0 || preserveAlpha && baseAlpha <= 0) {
+        continue;
+      }
       final double weight = alpha / originalAlpha * (preserveAlpha ? baseAlpha : 1);
       for (int channel = 0; channel < alphaIndex; channel++) {
         destination[offset + channel] = destination[offset + channel] * (1 - alpha) + source[offset + channel] * weight;
@@ -156,7 +172,9 @@ abstract final class CompositePlanes {
       );
     }
     _validate(destination, source, channels, coverage);
-    if (backdrop != null) _validate(destination, backdrop, channels, null);
+    if (backdrop != null) {
+      _validate(destination, backdrop, channels, null);
+    }
     final Float64List reference = backdrop ?? destination;
     final int last = channels - 1;
     final bool whole = BlendMath.usesWholeColor(mode);
@@ -168,9 +186,13 @@ abstract final class CompositePlanes {
       final double original = source[offset + last];
       final double base = destination[offset + last];
       final double alpha = original * opacity * (coverage?[pixel] ?? 1);
-      if (alpha <= 0 || preserveAlpha && base <= 0) continue;
+      if (alpha <= 0 || preserveAlpha && base <= 0) {
+        continue;
+      }
       if (mode == .dissolve) {
-        if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) continue;
+        if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) {
+          continue;
+        }
         final double weight = 1 / original * (preserveAlpha ? base : 1);
         for (int c = 0; c < last; c++) {
           destination[offset + c] = source[offset + c] * weight;
@@ -179,24 +201,18 @@ abstract final class CompositePlanes {
         continue;
       }
       final double below = reference[offset + last];
-      final ComposeRgb? rgb = whole
-          ? BlendMath.blend(mode, _straight(reference, offset, below), _straight(source, offset, original))
-          : null;
+      final ComposeRgb? rgb = whole ? BlendMath.blend(mode, _straight(reference, offset, below), _straight(source, offset, original)) : null;
       for (int c = 0; c < last; c++) {
         final double upper = source[offset + c] / original;
         final double lower = below == 0 ? 0 : reference[offset + c] / below;
         final double mixed = rgb == null
-            ? (subtractive
-                  ? 1 - BlendMath.blendComponent(mode, 1 - lower, 1 - upper)
-                  : BlendMath.blendComponent(mode, lower, upper, maximum: maximum))
+            ? (subtractive ? 1 - BlendMath.blendComponent(mode, 1 - lower, 1 - upper) : BlendMath.blendComponent(mode, lower, upper, maximum: maximum))
             : (c == 0
                   ? rgb.$1
                   : c == 1
                   ? rgb.$2
                   : rgb.$3);
-        destination[offset + c] = preserveAlpha
-            ? destination[offset + c] * (1 - alpha) + mixed * alpha * base
-            : destination[offset + c] * (1 - alpha) + alpha * ((1 - below) * upper + below * mixed);
+        destination[offset + c] = preserveAlpha ? destination[offset + c] * (1 - alpha) + mixed * alpha * base : destination[offset + c] * (1 - alpha) + alpha * ((1 - below) * upper + below * mixed);
       }
       destination[offset + last] = preserveAlpha ? base : alpha + base * (1 - alpha);
     }
@@ -233,7 +249,9 @@ abstract final class CompositePlanes {
       throw ArgumentError.value(width, 'width');
     }
     _validate(destination, source, channels, coverage);
-    if (backdrop != null) _validate(destination, backdrop, channels, null);
+    if (backdrop != null) {
+      _validate(destination, backdrop, channels, null);
+    }
     final BlendFunction? function = rules.function;
     final bool whole = function == null && BlendMath.usesWholeColor(mode);
     if (whole && (channels != 4 || subtractive)) {
@@ -246,26 +264,28 @@ abstract final class CompositePlanes {
 
     /// Reads one straight pixel, or zeros where it is transparent.
     List<double> straight(Float64List data, int offset, double alpha) => [
-      for (int c = 0; c < last; c++) alpha == 0 ? 0 : data[offset + c] / alpha,
+      for (int c = 0; c < last; c++)
+        if (alpha == 0) 0 else data[offset + c] / alpha,
     ];
 
     /// Prepares the components received by the blend formula.
-    List<double> operand(List<double> color) =>
-        rules.linearBlend ? [for (int c = 0; c < last; c++) linearize(color[c], c)] : color;
+    List<double> operand(List<double> color) => rules.linearBlend ? [for (int c = 0; c < last; c++) linearize(color[c], c)] : color;
 
     /// Applies the formula of the layer.
     List<double> mix(List<double> base, List<double> top) {
-      if (function != null) return function(base, top);
-      if (mode == .normal || mode == .dissolve) return top;
+      if (function != null) {
+        return function(base, top);
+      }
+      if (mode == .normal || mode == .dissolve) {
+        return top;
+      }
       if (whole) {
         final ComposeRgb rgb = BlendMath.blend(mode, (base[0], base[1], base[2]), (top[0], top[1], top[2]));
         return [rgb.$1, rgb.$2, rgb.$3];
       }
       return [
         for (int c = 0; c < last; c++)
-          subtractive
-              ? 1 - BlendMath.blendComponent(mode, 1 - base[c], 1 - top[c])
-              : BlendMath.blendComponent(mode, base[c], top[c], maximum: maximum),
+          if (subtractive) 1 - BlendMath.blendComponent(mode, 1 - base[c], 1 - top[c]) else BlendMath.blendComponent(mode, base[c], top[c], maximum: maximum),
       ];
     }
 
@@ -278,13 +298,19 @@ abstract final class CompositePlanes {
       final List<double> lower = straight(destination, offset, baseAlpha);
       final List<double> seen = identical(reference, destination) ? lower : straight(reference, offset, below);
       double amount = opacity * (coverage?[pixel] ?? 1);
-      if (gate != null) amount = gate(seen, upper, amount);
+      if (gate != null) {
+        amount = gate(seen, upper, amount);
+      }
       final double shared = (original < baseAlpha ? original : baseAlpha) * amount;
       final double legacy = baseAlpha + (1 - baseAlpha) * shared;
       double alpha = rules.legacyAlpha ? (legacy == 0 ? 0 : shared / legacy) : original * amount;
-      if (alpha <= 0 || keepAlpha && baseAlpha <= 0) continue;
+      if (alpha <= 0 || keepAlpha && baseAlpha <= 0) {
+        continue;
+      }
       if (mode == .dissolve) {
-        if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) continue;
+        if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) {
+          continue;
+        }
         alpha = 1;
       }
       final double resultAlpha = keepAlpha ? baseAlpha : alpha + baseAlpha * (1 - alpha);
@@ -295,14 +321,14 @@ abstract final class CompositePlanes {
         final double over = linear ? linearize(upper[c], c) : upper[c];
         final double under = linear ? linearize(lower[c], c) : lower[c];
         final double overlap = linear ? linearize(stored, c) : stored;
-        final double premultiplied = keepAlpha
-            ? baseAlpha * (under * (1 - alpha) + overlap * alpha)
-            : under * baseAlpha * (1 - alpha) + alpha * ((1 - below) * over + below * overlap);
+        final double premultiplied = keepAlpha ? baseAlpha * (under * (1 - alpha) + overlap * alpha) : under * baseAlpha * (1 - alpha) + alpha * ((1 - below) * over + below * overlap);
         final double value = resultAlpha == 0 ? 0 : premultiplied / resultAlpha;
         destination[offset + c] = (linear ? encode(value, c) : value) * resultAlpha;
       }
       destination[offset + last] = resultAlpha;
-      if (restore == null) continue;
+      if (restore == null) {
+        continue;
+      }
       final List<double> restored = restore(
         straight(destination, offset, resultAlpha),
         seen,
@@ -316,15 +342,11 @@ abstract final class CompositePlanes {
   }
 
   /// Reads RGB without dividing a transparent pixel by zero.
-  static ComposeRgb _straight(Float64List data, int index, double alpha) =>
-      alpha == 0 ? (0, 0, 0) : (data[index] / alpha, data[index + 1] / alpha, data[index + 2] / alpha);
+  static ComposeRgb _straight(Float64List data, int index, double alpha) => alpha == 0 ? (0, 0, 0) : (data[index] / alpha, data[index + 1] / alpha, data[index + 2] / alpha);
 
   /// Rejects inconsistent planes before modifying the caller's destination.
   static void _validate(Float64List destination, Float64List source, int channels, Float64List? coverage) {
-    if (channels < 2 ||
-        destination.length != source.length ||
-        source.length % channels != 0 ||
-        coverage != null && coverage.length * channels != source.length) {
+    if (channels < 2 || destination.length != source.length || source.length % channels != 0 || coverage != null && coverage.length * channels != source.length) {
       throw ArgumentError('Incompatible composition planes.');
     }
   }

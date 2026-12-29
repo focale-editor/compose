@@ -95,7 +95,9 @@ void main() {
       expect(whole.last, 0);
       int visible = 0;
       for (int i = 3; i < whole.length; i += 4) {
-        if (whole[i] != 0) visible++;
+        if (whole[i] != 0) {
+          visible++;
+        }
       }
       expect(visible, greaterThan(bounds.width * bounds.height));
       expect(render(8), whole);

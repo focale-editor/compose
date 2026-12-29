@@ -21,22 +21,15 @@ final class ToneRange {
   /// Defines the four ordered handles, with a fully open range by default.
   const ToneRange({this.shadowStart = 0, this.shadowEnd = 0, this.highlightStart = 1, this.highlightEnd = 1})
     : assert(
-        0 <= shadowStart &&
-            shadowStart <= shadowEnd &&
-            shadowEnd <= highlightStart &&
-            highlightStart <= highlightEnd &&
-            highlightEnd <= 1,
+        0 <= shadowStart && shadowStart <= shadowEnd && shadowEnd <= highlightStart && highlightStart <= highlightEnd && highlightEnd <= 1,
+        'Tone range handles must be ordered from 0 to 1.',
       );
 
   /// Returns the opacity multiplier at a straight working-space sample.
   double coverage(double value) {
     final double tone = value.clamp(0, 1);
-    final double shadow = shadowEnd <= shadowStart
-        ? (tone < shadowStart ? 0 : 1)
-        : ((tone - shadowStart) / (shadowEnd - shadowStart)).clamp(0, 1);
-    final double highlight = highlightEnd <= highlightStart
-        ? (tone > highlightEnd ? 0 : 1)
-        : ((highlightEnd - tone) / (highlightEnd - highlightStart)).clamp(0, 1);
+    final double shadow = shadowEnd <= shadowStart ? (tone < shadowStart ? 0 : 1) : ((tone - shadowStart) / (shadowEnd - shadowStart)).clamp(0, 1);
+    final double highlight = highlightEnd <= highlightStart ? (tone > highlightEnd ? 0 : 1) : ((highlightEnd - tone) / (highlightEnd - highlightStart)).clamp(0, 1);
     return math.min(shadow, highlight);
   }
 }
@@ -93,7 +86,9 @@ final class BlendGate {
   ///
   /// Transparent pixels count as black.
   Float64List coverage(Float64List top, Float64List base) {
-    if (top.length != base.length || top.length % 4 != 0) throw ArgumentError('Expected matching RGBA planes.');
+    if (top.length != base.length || top.length % 4 != 0) {
+      throw ArgumentError('Expected matching RGBA planes.');
+    }
     ComposeRgb straight(Float64List data, int offset) {
       final double alpha = data[offset + 3];
       return alpha <= 0 ? (0, 0, 0) : (data[offset] / alpha, data[offset + 1] / alpha, data[offset + 2] / alpha);
@@ -109,10 +104,7 @@ final class BlendGate {
   /// The working colours are straight RGBA. The output may have any number
   /// of native channels, including separate CMYK inks.
   void mask(Float64List pixels, {required int channels, required Float64List top, required Float64List base}) {
-    if (channels < 2 ||
-        top.length != base.length ||
-        top.length % 4 != 0 ||
-        pixels.length != top.length ~/ 4 * channels) {
+    if (channels < 2 || top.length != base.length || top.length % 4 != 0 || pixels.length != top.length ~/ 4 * channels) {
       throw ArgumentError('Mismatched working planes.');
     }
     for (int i = 0; i < top.length; i += 4) {

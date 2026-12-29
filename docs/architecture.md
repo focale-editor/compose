@@ -30,7 +30,7 @@ Compose owns the arithmetic of layers. The application owns:
 - isolates, caches, memory admission and cancellation;
 - display and GPU resources.
 
-The core entry point has no external imports. The package resolves PsdKit and XcfKit for two separate entry points, `package:compose/psd.dart` and `package:compose/xcf.dart`. They translate decoded documents to ordinary scenes. Neither adapter performs file I/O or exports codecs through the core. The application decides how to handle a stack that cannot be represented or exceeds its budget.
+The package has no runtime dependency and does not import Flutter, `dart:io` or `dart:ui`.
 
 ## Pixel conventions
 

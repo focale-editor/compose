@@ -47,6 +47,13 @@ void main() {
     expect(ExtendedBlend.hsvHue.apply(const [.8, .4, .2], const [.5, .5, .5]), const [.8, .4, .2]);
   });
 
+  test('the linear sRGB chroma formula keeps only the lightness of the backdrop', () {
+    const List<double> red = [1, 0, 0];
+    // D50 relative luminance of sRGB red.
+    expect(ExtendedBlend.lchColorLinearSrgb.apply(red, const [.2, .2, .2]), _near([.222485, .222485, .222485], 1e-4));
+    expect(ExtendedBlend.lchColorLinearSrgb.apply(red, red), _near(red, 1e-6));
+  });
+
   test('transfer curves are inverse and differ below zero', () {
     for (final TransferCurve curve in const <TransferCurve>[.srgb, .srgbToe]) {
       for (final double value in const [-.5, -.01, 0, .02, .5, 1.5]) {

@@ -103,7 +103,7 @@ final ComposeLayer grain = ComposeLayer(
 );
 ```
 
-`ExtendedBlend.lchColor` expects Lab components, so its caller must convert both colours. `LayerBlending` cannot be combined with layer effects.
+`ExtendedBlend.lchColor` expects Lab components, so its caller must convert both colours. `ExtendedBlend.lchColorLinearSrgb` does the conversion for sRGB layers when `linearBlend` is set. `LayerBlending` cannot be combined with layer effects.
 
 ## Limit the work
 

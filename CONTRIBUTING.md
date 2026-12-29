@@ -35,7 +35,7 @@ git switch -c fix/short-description
 
 - Keep each pull request focused on one fix or feature.
 - Match the existing architecture, naming, and formatting conventions. The [architecture notes](docs/architecture.md) explain the boundaries of each module.
-- Keep the rendering core independent of Flutter, `dart:io` and file formats. Import PsdKit and XcfKit only from the dedicated adapters. The application opens files, manages colour profiles and caches, and chooses rendering limits.
+- Keep the package free of Flutter, `dart:io` and runtime dependencies. File formats, colour profiles and caches belong to the application, including the code that turns a decoded document into a scene.
 - Add or update tests for behavior changes and bug fixes.
 - Update the API documentation, the guides under `docs/`, the example and the README when behavior changes.
 - Preserve compatibility unless the accepted issue explicitly calls for a breaking change.

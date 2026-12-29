@@ -22,6 +22,11 @@ enum ExtendedBlend {
   /// Requires Lab components, which the caller converts on each side.
   lchColor,
 
+  /// Applies [lchColor] to linear sRGB components, through D50 Lab.
+  ///
+  /// Set [LayerBlending.linearBlend] so that the formula receives linear light.
+  lchColorLinearSrgb,
+
   /// Takes the hue of the source, with the HSV saturation and value below.
   hsvHue,
 
@@ -49,6 +54,7 @@ enum ExtendedBlend {
   /// Evaluates this formula on straight components.
   List<double> apply(List<double> base, List<double> top) => switch (this) {
     .lchColor => [base[0], top[1], top[2]],
+    .lchColorLinearSrgb => _lchLinearSrgb(base, top),
     .hsvHue => _hue(base, top),
     .hsvValue => _value(base, top),
     _ => [for (int i = 0; i < base.length; i++) _component(base[i], top[i])],
@@ -63,11 +69,36 @@ enum ExtendedBlend {
     .dodge => _divide(base, 1 - top),
     .burn => 1 - _divide(1 - base, top),
     .linearLight => base + 2 * top - 1,
-    .lchColor || .hsvHue || .hsvValue => throw StateError('This operation requires complete colour tuples.'),
+    .lchColor || .lchColorLinearSrgb || .hsvHue || .hsvValue => throw StateError('This operation requires complete colour tuples.'),
   };
 
   /// Divides with bounded results, keeping an empty numerator at zero.
   static double _divide(double a, double b) => a.abs() <= 1e-6 ? 0 : (a / b).clamp(-1e6, 1e6);
+
+  /// Replaces only the Lab lightness of the source, in linear sRGB.
+  ///
+  /// In CIE Lab, a* and b* are proportional to f(X) - f(Y) and f(Y) - f(Z).
+  /// Shifting all three terms by the same amount replaces only L*. The paired
+  /// sRGB to XYZ matrices use the ICC D50 white point.
+  static List<double> _lchLinearSrgb(List<double> base, List<double> top) {
+    const double delta = 6 / 29;
+    const double slope = 3 * delta * delta;
+    double pivot(double value) => value > delta * delta * delta ? math.pow(value, 1 / 3).toDouble() : value / slope + 4 / 29;
+    double inverse(double value) => value > delta ? value * value * value : slope * (value - 4 / 29);
+    double luminance(List<double> rgb) => .22248454022947742 * rgb[0] + .7169050786084579 * rgb[1] + .060610381162065304 * rgb[2];
+
+    final double y = luminance(base);
+    final double shift = pivot(y) - pivot(luminance(top));
+    final double sourceX = .43604125161605084 * top[0] + .3851129107981557 * top[1] + .14304583758579362 * top[2];
+    final double sourceZ = .013920187471375375 * top[0] + .09706723869712407 * top[1] + .713912573831501 * top[2];
+    final double x = .9642 * inverse(pivot(sourceX / .9642) + shift);
+    final double z = .8249 * inverse(pivot(sourceZ / .8249) + shift);
+    return [
+      3.13418636423682 * x - 1.617208958998275 * y - .49069406400638405 * z,
+      -.9787485041906937 * x + 1.9161300967735857 * y + .03343339915999551 * z,
+      .07196392780224675 * x - .22899387345320316 * y + 1.4057537328964438 * z,
+    ];
+  }
 
   /// Rescales the source around the extremes of the backdrop.
   static List<double> _hue(List<double> base, List<double> top) {

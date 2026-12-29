@@ -72,11 +72,12 @@ The plan depends only on the structure of the document. Keep it for as long as t
 
 If an application uses its own renderer and also needs the portable scene, render the same stacks with both and compare the pixels. Focale does this for groups, clipping, masks, effects, adjustments and linear blending. Allow for the precision in which each renderer stores its output.
 
-## Document adapters
+## Translate decoded documents
 
-Decode files with PsdKit or XcfKit in the application, using input and memory limits suited to the target device. Import only the adapter for the document in hand. Keep the backing storage alive until rendering finishes.
+Compose does not depend on any codec. Decode the file with a package such as PsdKit or XcfKit, then build the layers in the application:
 
-- `package:compose/psd.dart` exposes `photoshopLayers(document, maxLayerBytes: bytes, maxLayerWork: work)`. It accepts 8-bit RGB and grayscale PSD and PSB documents. It reads stored raster channels, masks, groups, clipping, split tonal ranges, common layer effects, solid, pattern and gradient fills and selected colour adjustments. Vector masks and operations that require missing pixels can still require a merged image.
-- `package:compose/xcf.dart` exposes `xcfLayers(document, maxWork: work)`. Use `XcfCodec.open` for lazy tile access. It supports RGB, grayscale and indexed rasters, groups, masks, offsets, opacity and selected GIMP blend modes including LCh Color. Linked layers use their stored pixels. XcfKit compatibility warnings about corrected metadata lengths do not prevent rendering. Floating selections, live filters and unsupported blend spaces require a different renderer.
+- Keep the decoder's storage alive until rendering finishes if a painter reads its pixels lazily.
+- Decide what to do with a layer that cannot be represented. Leaving it out changes the picture without warning, so refusing the document is often safer.
+- Compare `estimateWork` with a limit before rendering, since a small file can describe an expensive stack.
 
-Both functions return a nullable `Composition`. Treat a null result as unavailable. Decode errors can also surface later while sampling a tile. The adapters assume sRGB primaries and do not apply ICC profiles. Effects and gradients can differ from their source application.
+`package:compose/photoshop.dart` maps the blend identifiers of PSD files. For GIMP's LCh Color mode in an sRGB document, set `function` to `ExtendedBlend.lchColorLinearSrgb.apply` and enable `linearBlend`.

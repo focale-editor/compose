@@ -10,6 +10,48 @@ void _check(Float64List samples, int width, int height) {
 
 /// Operations on one floating coverage sample per pixel.
 abstract final class AlphaCoverage {
+  /// Rec. 709 luminance of the supplied components, retaining any premultiplication.
+  static double luminance(double red, double green, double blue) => red * 0.2126 + green * 0.7152 + blue * 0.0722;
+
+  /// Converts premultiplied grayscale or RGB masks to one coverage per pixel.
+  ///
+  /// With a white backing, transparent pixels contribute the missing luminance.
+  static Float64List mask(
+    Float64List pixels, {
+    required int channels,
+    bool whiteBackground = false,
+    bool inverted = false,
+  }) {
+    if ((channels != 2 && channels != 4) || pixels.length % channels != 0) {
+      throw ArgumentError('Expected grayscale-alpha or RGBA mask samples.');
+    }
+    final Float64List coverage = Float64List(pixels.length ~/ channels);
+    for (int i = 0; i < coverage.length; i++) {
+      final int base = i * channels;
+      double value = channels == 2 ? pixels[base] : luminance(pixels[base], pixels[base + 1], pixels[base + 2]);
+      if (whiteBackground) value += 1 - pixels[base + channels - 1];
+      value = value.clamp(0, 1);
+      coverage[i] = inverted ? 1 - value : value;
+    }
+    return coverage;
+  }
+
+  /// Weakens the mask after feathering and mapping to the target grid.
+  static Float64List density(Float64List coverage, double amount) {
+    for (int pixel = 0; pixel < coverage.length; pixel++) {
+      coverage[pixel] = 1 - amount + amount * coverage[pixel];
+    }
+    return coverage;
+  }
+
+  /// Intersects coverage with another silhouette, optionally taking its exterior.
+  static void intersect(Float64List coverage, Float64List mask, {bool outside = false}) {
+    if (coverage.length != mask.length) throw ArgumentError('Mismatched mask sizes.');
+    for (int pixel = 0; pixel < coverage.length; pixel++) {
+      coverage[pixel] *= outside ? 1 - mask[pixel] : mask[pixel];
+    }
+  }
+
   /// Expands or contracts alpha with a separable rectangular neighbourhood.
   ///
   /// A monotone index queue visits each finite coverage sample at most twice

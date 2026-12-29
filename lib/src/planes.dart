@@ -70,6 +70,27 @@ abstract final class CompositePlanes {
     return changed;
   }
 
+  /// Restores excluded channels of straight working RGBA after effects.
+  ///
+  /// Preserve the original premultiplied contribution when the new alpha differs.
+  static void restoreChannels(
+    Float64List after,
+    Float64List before, {
+    required bool red,
+    required bool green,
+    required bool blue,
+  }) {
+    _validate(after, before, 4, null);
+    for (int offset = 0; offset < after.length; offset += 4) {
+      final double alpha = after[offset + 3];
+      if (alpha <= 0) continue;
+      final double ratio = before[offset + 3] / alpha;
+      if (!red) after[offset] = before[offset] * ratio;
+      if (!green) after[offset + 1] = before[offset + 1] * ratio;
+      if (!blue) after[offset + 2] = before[offset + 2] * ratio;
+    }
+  }
+
   /// Places a source over a destination in RGB, gray or multichannel space.
   ///
   /// With [preserveAlpha] only existing destination coverage receives paint.
@@ -97,14 +118,18 @@ abstract final class CompositePlanes {
     return destination;
   }
 
-  /// Blends two equally sized RGBA regions, returning the modified destination.
+  /// Blends two equally sized alpha-last regions, returning the modified destination.
   ///
   /// [left] and [top] locate the top-left pixel in document coordinates.
   /// [maximum] bounds separable blends before opacity, allowing extended RGB.
+  /// Use [subtractive] for ink channels. Whole-colour modes require additive
+  /// RGB and must be converted by the caller when a device profile is involved.
   static Float64List blend(
     Float64List destination,
     Float64List source, {
     required int width,
+    int channels = 4,
+    bool subtractive = false,
     int left = 0,
     int top = 0,
     ComposeMode mode = .normal,
@@ -113,32 +138,50 @@ abstract final class CompositePlanes {
     Float64List? coverage,
     double maximum = 1,
   }) {
-    if (width < 1 || destination.length % (width * 4) != 0) {
+    if (channels < 2 || width < 1 || destination.length % (width * channels) != 0) {
       throw ArgumentError.value(width, 'width');
     }
     if (mode == .normal) {
-      return over(destination, source, opacity: opacity, coverage: coverage, preserveAlpha: preserveAlpha);
+      return over(
+        destination,
+        source,
+        channels: channels,
+        opacity: opacity,
+        coverage: coverage,
+        preserveAlpha: preserveAlpha,
+      );
     }
-    _validate(destination, source, 4, coverage);
+    _validate(destination, source, channels, coverage);
+    final int last = channels - 1;
     final bool whole = BlendMath.usesWholeColor(mode);
-    for (int offset = 0; offset < destination.length; offset += 4) {
-      final int pixel = offset ~/ 4;
-      final double original = source[offset + 3];
-      final double base = destination[offset + 3];
-      double alpha = original * opacity * (coverage?[pixel] ?? 1);
+    if (whole && (channels != 4 || subtractive)) {
+      throw ArgumentError('Whole-colour blending requires additive RGB.');
+    }
+    for (int offset = 0; offset < destination.length; offset += channels) {
+      final int pixel = offset ~/ channels;
+      final double original = source[offset + last];
+      final double base = destination[offset + last];
+      final double alpha = original * opacity * (coverage?[pixel] ?? 1);
       if (alpha <= 0 || preserveAlpha && base <= 0) continue;
       if (mode == .dissolve) {
         if (BlendMath.dissolveNoise(left + pixel % width, top + pixel ~/ width) >= alpha) continue;
-        alpha = 1;
+        final double weight = 1 / original * (preserveAlpha ? base : 1);
+        for (int c = 0; c < last; c++) {
+          destination[offset + c] = source[offset + c] * weight;
+        }
+        destination[offset + last] = preserveAlpha ? base : 1;
+        continue;
       }
       final ComposeRgb? rgb = whole
           ? BlendMath.blend(mode, _straight(destination, offset, base), _straight(source, offset, original))
           : null;
-      for (int c = 0; c < 3; c++) {
+      for (int c = 0; c < last; c++) {
         final double upper = source[offset + c] / original;
         final double lower = base == 0 ? 0 : destination[offset + c] / base;
         final double mixed = rgb == null
-            ? (mode == .dissolve ? upper : BlendMath.blendComponent(mode, lower, upper, maximum: maximum))
+            ? (subtractive
+                  ? 1 - BlendMath.blendComponent(mode, 1 - lower, 1 - upper)
+                  : BlendMath.blendComponent(mode, lower, upper, maximum: maximum))
             : (c == 0
                   ? rgb.$1
                   : c == 1
@@ -148,7 +191,7 @@ abstract final class CompositePlanes {
             ? destination[offset + c] * (1 - alpha) + mixed * alpha * base
             : destination[offset + c] * (1 - alpha) + alpha * ((1 - base) * upper + base * mixed);
       }
-      destination[offset + 3] = preserveAlpha ? base : alpha + base * (1 - alpha);
+      destination[offset + last] = preserveAlpha ? base : alpha + base * (1 - alpha);
     }
     return destination;
   }

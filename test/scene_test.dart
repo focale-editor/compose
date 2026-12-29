@@ -141,15 +141,51 @@ void main() {
     expect(alpha(cuts: true), [255, 255, 0, 0, 0]);
   });
 
-  test('estimated work follows visible pixels and effect sizes', () {
+  test('estimated work covers entire intersecting tiles and their effect margins', () {
     double work(ComposeRegion bounds, [List<ComposeEffect> effects = const []]) =>
-        Composition([_red(bounds, effects: effects)]).estimateWork(width: 100, height: 100);
-    final ComposeRegion full = ComposeRegion(width: 100, height: 100);
-    expect(work(ComposeRegion(left: 200, width: 10, height: 10)), 0);
-    expect(work(ComposeRegion(width: 50, height: 100)), work(full) / 2);
+        Composition([_red(bounds, effects: effects)]).estimateWork(width: 256, height: 128);
+    final ComposeRegion full = ComposeRegion(width: 256, height: 128);
+    expect(work(ComposeRegion(left: 256, width: 10, height: 10)), 0);
+    expect(work(ComposeRegion(width: 128, height: 128)), work(full) / 2);
+    expect(work(ComposeRegion(width: 1, height: 1)), work(full) / 2);
+    expect(work(ComposeRegion(left: 127, width: 2, height: 1)), work(full));
     ComposeEffect shadow(double size) => ComposeShadow(color: (0, 0, 0), size: size);
+    expect(work(ComposeRegion(left: 127, width: 1, height: 1), [shadow(5)]), work(full, [shadow(5)]));
     expect(work(full, [shadow(5)]), greaterThan(work(full)));
     expect(work(full, [shadow(50)]), greaterThan(work(full, [shadow(5)])));
+  });
+
+  test('a partial corner tile only costs its actual dimensions', () {
+    final Composition corner = Composition([_red(ComposeRegion(left: 128, top: 128, width: 1, height: 1))]);
+    final Composition pixel = Composition([_red(ComposeRegion(width: 1, height: 1))]);
+    expect(corner.estimateWork(width: 129, height: 129), pixel.estimateWork(width: 1, height: 1));
+  });
+
+  test('work tracks the pixels requested by the renderer with a custom tile size', () {
+    int painted = 0;
+    final Composition scene = Composition([
+      ComposeLayer(
+        bounds: ComposeRegion(left: 7, top: -1, width: 2, height: 6),
+        paint: (tile, pixels) => painted += tile.width * tile.height,
+      ),
+    ]);
+    final double estimate = scene.estimateWork(width: 11, height: 17, tileSize: 4);
+    expect(painted, 0);
+    scene.rgba8(width: 11, height: 17, maxPixels: 187, tileSize: 4);
+    expect(painted, 7 * 8);
+    expect(estimate, painted * 40);
+    expect(() => scene.estimateWork(width: 11, height: 17, tileSize: 0), throwsRangeError);
+  });
+
+  test('a group effect reads child pixels just outside the canvas', () {
+    double work(int left) => Composition([
+      ComposeLayer.group(
+        children: [_red(ComposeRegion(left: left, width: 1, height: 1))],
+        effects: [ComposeGlow(size: 1)],
+      ),
+    ]).estimateWork(width: 32, height: 32);
+    expect(work(-1), work(0));
+    expect(work(-1), greaterThan(work(-20)));
   });
 
   test('invalid geometry and excess pixel budgets fail before requesting content', () {

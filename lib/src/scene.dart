@@ -574,51 +574,57 @@ final class Composition {
   /// Widest halo of this stack, including nested groups.
   late final int _halo = layers.fold(0, (halo, layer) => math.max(halo, layer._halo + (layer._children?._halo ?? 0)));
 
-  /// Default tile dimension for [rgba8].
-  int get _tileSize => (_halo * 2).clamp(128, 512);
+  /// Resolves the same tile grid for estimation and rendering.
+  int _tileSize(int? requested) =>
+      RangeError.checkValueInInterval(requested ?? (_halo * 2).clamp(128, 512), 1, 1024, 'tileSize');
 
   /// Approximate number of arithmetic operations needed by [rgba8].
   ///
-  /// The value only depends on the layer settings and extents. Compare it with
-  /// a limit measured on the target platform to refuse a stack before
-  /// rendering any pixel.
-  double estimateWork({required int width, required int height}) =>
-      _work(ComposeRegion(width: width, height: height), _tileSize);
+  /// Each intersecting tile is processed in full. Supply the same [tileSize]
+  /// as for [rgba8] when overriding the default. No pixels are read.
+  double estimateWork({required int width, required int height, int? tileSize}) =>
+      _work(ComposeRegion(width: width, height: height), _tileSize(tileSize), 0);
 
-  /// Adds the work of the contributing layers inside [area].
-  double _work(ComposeRegion area, int tile) {
+  /// Counts intersecting tiles along one axis, clipping the last tile to the canvas.
+  static ({int pixels, int count}) _span(int length, int tile, int start, int size) {
+    final int end = math.min(start + size, length);
+    if (end <= 0 || start >= length) return (pixels: 0, count: 0);
+    final int first = math.max(0, start) ~/ tile;
+    final int limit = (end + tile - 1) ~/ tile;
+    return (pixels: math.min(length, limit * tile) - first * tile, count: limit - first);
+  }
+
+  /// Counts the margins of enclosing groups on every tile they paint.
+  double _work(ComposeRegion area, int tile, int inheritedHalo) {
     double total = 0;
     for (final LayerStep<ComposeLayer> step in plan.steps) {
+      if (step.base.opacity == 0) continue;
       for (final ComposeLayer layer in [step.base, ...step.clipped]) {
         if (layer.opacity == 0) continue;
-        final int halo = layer._halo;
-        final double overlap = math.pow((tile + 2 * halo) / tile, 2).toDouble();
-        final ComposeRegion? extent = layer.bounds?._expand(halo);
-        final double pixels = extent == null
-            ? area.width.toDouble() * area.height
-            : math
-                      .max(
-                        0,
-                        math.min(area.left + area.width, extent.left + extent.width) - math.max(area.left, extent.left),
-                      )
-                      .toDouble() *
-                  math.max(
-                    0,
-                    math.min(area.top + area.height, extent.top + extent.height) - math.max(area.top, extent.top),
-                  );
-        final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
-        total +=
-            pixels *
-            ((layer.mode == .normal && layer._adjust == null && layer.blending == null ? 40 : _blendCost(layer)) +
-                effects * overlap);
-        if (layer._children case final Composition group) total += group._work(area, tile) * overlap;
+        final int halo = inheritedHalo + layer._halo;
+        final ComposeRegion extent = layer.bounds?._expand(halo) ?? area;
+        final ({int pixels, int count}) x = _span(area.width, tile, extent.left, extent.width);
+        final ({int pixels, int count}) y = _span(area.height, tile, extent.top, extent.height);
+        if (x.count == 0 || y.count == 0) continue;
+
+        // Blending uses the parent tile. Effects and child layers read its expanded source.
+        double pixels(int margin) => (x.pixels + 2 * margin * x.count).toDouble() * (y.pixels + 2 * margin * y.count);
+        total += pixels(inheritedHalo) * _blendCost(layer);
+        if (layer.effects.isNotEmpty) {
+          final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
+          total += pixels(halo) * effects;
+        }
+        if (layer._children case final Composition group) total += group._work(area, tile, halo);
       }
     }
     return total;
   }
 
-  /// Cost per pixel of a layer that is not simply placed over its backdrop.
-  static double _blendCost(ComposeLayer layer) => layer.blending == null ? 100 : 400;
+  /// Cost per pixel of blending a layer over its backdrop.
+  static double _blendCost(ComposeLayer layer) {
+    if (layer.blending != null) return 400;
+    return layer.mode == .normal && layer._adjust == null ? 40 : 100;
+  }
 
   /// Produces a premultiplied floating tile for further processing.
   Float64List render(ComposeRegion region) {
@@ -633,8 +639,7 @@ final class Composition {
   /// [tileSize] pixels per axis plus an effect halo on each side. By default
   /// tiles grow with that halo, so wide effects do not repeat most of the work.
   Uint8List rgba8({required int width, required int height, required int maxPixels, int? tileSize}) {
-    tileSize ??= _tileSize;
-    RangeError.checkValueInInterval(tileSize, 1, 1024, 'tileSize');
+    tileSize = _tileSize(tileSize);
     if (width < 1 || height < 1 || maxPixels < 1 || width > maxPixels ~/ height) {
       throw ArgumentError('Output dimensions exceed the pixel budget.');
     }

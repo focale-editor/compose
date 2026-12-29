@@ -35,6 +35,36 @@ The engine also exposes the lower-level primitives used by the editor's
 colour-managed pipeline. File decoding, font shaping and GPU display stay
 with the application.
 
+## Integrating an editor
+
+Use `LayerPlan` to resolve the order of siblings without copying pixels or
+replacing the editor's document model. The same plan can drive an interactive
+canvas or a floating renderer. Each visible base owns its clipped siblings.
+A hidden base ends the previous run. A missing reference is skipped.
+Pass `topFirst: true` for layer panels that store the uppermost item first.
+
+The portable scene executes that plan with premultiplied RGBA tiles.
+`ComposeLayer.group` isolates its children by default. A pass-through group
+lets them see the current backdrop and interpolates the result through its mask
+and opacity. Set `LayerRules.clipped` on a child to use the preceding base.
+See the [clipping tests](test/plan_test.dart) for both blending policies.
+
+For a renderer with native channels and asynchronous sources, call the
+individual operations on already admitted buffers.
+
+| Operation | Inputs and ownership |
+| --- | --- |
+| `CompositePlanes` | Mutates the destination. Separable blends support grayscale, HDR and subtractive inks. Whole-colour modes require working RGB. |
+| `PlaneSampler` | Maps pixel centres through an inverse transform. Samples beyond the source are transparent. |
+| `AlphaCoverage`, `BlendGate` | Work on mask values and straight working colours. Apply mask density after feathering. |
+| `EffectExtent`, `EffectCoverage` | Distinguish the required input margin from the visible output margin. Supply the complete neighbourhood before cropping a tile. |
+| `StylePlan` | Orders the fill and effect passes. The host supplies colour-aware blending and coordinate mapping. Effect planes are consumed in place. |
+| `PlaneFill`, `GradientField` | Preserve process values for solid fills and supply repeating pattern samples and gradient coordinates. |
+
+The editor supplies profiles, authored colour stops, textures and local source
+pixels. A cache or worker scheduler can reuse the plan for an immutable document
+revision. No cache retains an editor resource inside the package.
+
 ## Development
 
 This repository is private during development. Consumers pin the full Git

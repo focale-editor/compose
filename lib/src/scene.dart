@@ -65,6 +65,11 @@ final class ComposeRegion {
 /// The caller may paint raster samples or rasterize vector geometry on demand.
 typedef TilePainter = void Function(ComposeRegion region, Float64List output);
 
+/// Maps one straight working RGB colour, without access to its neighbours.
+///
+/// The callback clamps its result when the working space is bounded.
+typedef ColorAdjustment = ComposeRgb Function(ComposeRgb color);
+
 /// Ready-made tile readers for straight 8-bit sources. Inputs are borrowed.
 abstract final class TileSources {
   /// Places straight row-major RGBA samples at their document coordinates.
@@ -173,6 +178,9 @@ final class ComposeLayer {
   /// How this layer participates in sibling clipping and knockout.
   final LayerRules rules;
 
+  /// Colour change applied to the backdrop by an adjustment layer.
+  final ColorAdjustment? _adjust;
+
   /// Children that operate directly on the backdrop of a pass-through group.
   final Composition? _passThrough;
 
@@ -192,10 +200,35 @@ final class ComposeLayer {
     this.groupInterior = false,
     this.rules = const LayerRules(),
   }) : effects = List.unmodifiable(effects),
+       _adjust = null,
        _passThrough = null,
        _children = null {
     _opacity(opacity);
     _opacity(fillOpacity);
+  }
+
+  /// Recolours the layers below, limited to their existing coverage.
+  ///
+  /// The result replaces the backdrop through [mask], [mode] and [opacity].
+  /// Set [clipped] to adjust only the preceding base. An adjustment never
+  /// changes alpha and cannot be a clipping base itself.
+  ComposeLayer.adjustment({
+    required this._adjust,
+    this.mask,
+    this.mode = .normal,
+    this.opacity = 1,
+    bool visible = true,
+    bool clipped = false,
+  }) : paint = _paintNothing,
+       bounds = null,
+       fillOpacity = 1,
+       effects = const [],
+       maskHidesEffects = false,
+       groupInterior = false,
+       rules = LayerRules(visible: visible, clipped: clipped, acceptsClipping: false),
+       _passThrough = null,
+       _children = null {
+    _opacity(opacity);
   }
 
   /// Applies group opacity once, optionally letting children see the backdrop.
@@ -245,7 +278,8 @@ final class ComposeLayer {
     required this.groupInterior,
     required bool passThrough,
     required this.rules,
-  }) : _passThrough = passThrough ? group : null,
+  }) : _adjust = null,
+       _passThrough = passThrough ? group : null,
        _children = group,
        paint = group._paint,
        bounds = null;
@@ -272,6 +306,26 @@ final class ComposeLayer {
     return pixels;
   }
 
+  /// Leaves a tile transparent, for layers without content of their own.
+  static void _paintNothing(ComposeRegion region, Float64List output) {}
+
+  /// Replaces the colours of [destination] while preserving its alpha.
+  void _applyAdjustment(ComposeRegion tile, Float64List destination, ColorAdjustment adjust) {
+    final Float64List changed = CompositePlanes.replacement(Float64List.fromList(destination), 4);
+    for (int offset = 0; offset < changed.length; offset += 4) {
+      if (destination[offset + 3] <= 0) continue;
+      final (double red, double green, double blue) = adjust((
+        changed[offset],
+        changed[offset + 1],
+        changed[offset + 2],
+      ));
+      changed[offset] = red;
+      changed[offset + 1] = green;
+      changed[offset + 2] = blue;
+    }
+    _blend(tile, destination, changed, mode, opacity: opacity, preserveAlpha: true, coverage: _coverage(tile));
+  }
+
   /// Blends the fill and its effects using absolute coordinates.
   void _apply(
     ComposeRegion tile,
@@ -292,6 +346,10 @@ final class ComposeLayer {
       return;
     }
     if (bounds?.intersects(tile._expand(_halo)) == false) return;
+    if (_adjust case final ColorAdjustment adjust) {
+      _applyAdjustment(tile, destination, adjust);
+      return;
+    }
     if (effects.isNotEmpty) {
       _applyStyle(tile, destination, preserveAlpha: preserveAlpha, clipped: clipped);
       return;
@@ -318,10 +376,12 @@ final class ComposeLayer {
     required double opacity,
     required bool preserveAlpha,
     Float64List? backdrop,
+    Float64List? coverage,
   }) => CompositePlanes.blend(
     destination,
     source,
     backdrop: backdrop,
+    coverage: coverage,
     width: tile.width,
     left: tile.left,
     top: tile.top,
@@ -507,7 +567,7 @@ final class Composition {
                     math.min(area.top + area.height, extent.top + extent.height) - math.max(area.top, extent.top),
                   );
         final double effects = layer.effects.fold(0, (sum, effect) => sum + effect.cost);
-        total += pixels * ((layer.mode == .normal ? 40 : 100) + effects * overlap);
+        total += pixels * ((layer.mode == .normal && layer._adjust == null ? 40 : 100) + effects * overlap);
         if (layer._children case final Composition group) total += group._work(area, tile) * overlap;
       }
     }

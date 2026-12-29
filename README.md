@@ -34,6 +34,11 @@ overlays. List `ComposeEffect` values in painting order. They go through the
 same `StylePlan` and coverage kernels as the editor. Call `estimateWork` to
 refuse a stack that would take too long before rendering any pixel.
 
+`ComposeLayer.adjustment` recolours the layers below it with a function of one
+colour. `AdjustmentOps` provides hue and saturation, vibrance, black and white,
+photo filter and selective colour. Adjustments that read neighbouring pixels
+stay with the caller.
+
 Use `render` to obtain a floating tile or `rgba8` to assemble a bounded output.
 See the [example](example/compose.dart) for a raster and a generated shape.
 The engine also exposes the lower-level primitives used by the editor's

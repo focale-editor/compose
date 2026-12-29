@@ -1,6 +1,7 @@
 /// Focale Compose provides portable layer composition for Focale.
 library;
 
+export 'package:compose/src/adjustments.dart';
 export 'package:compose/src/blend.dart';
 export 'package:compose/src/coverage.dart';
 export 'package:compose/src/effect.dart';

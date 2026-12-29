@@ -13,7 +13,9 @@ import 'package:xcfkit/xcfkit.dart';
 /// document space. Unsupported operations reject the stack before painting.
 /// Samples are interpreted as sRGB or linear sRGB, without ICC conversion.
 Composition? xcfLayers(XcfDocument document, {required double maxWork}) {
-  if (document.floatingSelection != null || document.warnings.isNotEmpty) {
+  // XcfKit reports corrected property lengths as compatibility warnings.
+  // Rendering only uses validated properties and the pixels inside the file.
+  if (document.floatingSelection != null) {
     return null;
   }
   try {
@@ -37,6 +39,7 @@ const Map<int, ComposeMode> _modes = {
   10: .lighten,
   18: .hardLight,
   23: .overlay,
+  26: .color,
   28: .normal,
   30: .multiply,
   31: .screen,
@@ -91,12 +94,45 @@ LayerBlending? _blending(XcfLayer layer) {
     _ => throw const XcfUnsupportedException('Unsupported colour space'),
   };
   final bool perceptual = const {23, 31, 32, 42, 43, 44, 47, 50, 52}.contains(id);
-  final bool blend = !normal && linear(_property(layer, XcfPropertyId.blendSpace, legacy || perceptual ? 2 : 1));
+  final bool lch = id == 26;
+  final bool blend = lch || (!normal && linear(_property(layer, XcfPropertyId.blendSpace, legacy || perceptual ? 2 : 1)));
   final bool accumulate = linear(_property(layer, XcfPropertyId.compositeSpace, legacy ? 2 : 1));
   if (normal && !accumulate && composite == 1) {
     return null;
   }
-  return LayerBlending(function: _functions[id]?.apply, linearBlend: blend, linearComposite: accumulate, clipToBackdrop: composite == 2, legacyAlpha: legacy && !normal);
+  return LayerBlending(
+    function: lch ? _lchColor : _functions[id]?.apply,
+    linearBlend: blend,
+    linearComposite: accumulate,
+    clipToBackdrop: composite == 2,
+    legacyAlpha: legacy && !normal,
+    transfer: .srgbToe,
+  );
+}
+
+/// Blends linear sRGB using the backdrop lightness and source chroma and hue.
+///
+/// In CIE Lab, a* and b* are proportional to f(X) - f(Y) and f(Y) - f(Z).
+/// Shifting all three terms by the same amount replaces only L*. The paired
+/// sRGB to XYZ matrices use the ICC D50 white point, as in the editor.
+List<double> _lchColor(List<double> base, List<double> top) {
+  const double delta = 6 / 29;
+  const double slope = 3 * delta * delta;
+  double pivot(double value) => value > delta * delta * delta ? math.pow(value, 1 / 3).toDouble() : value / slope + 4 / 29;
+  double inverse(double value) => value > delta ? value * value * value : slope * (value - 4 / 29);
+  double luminance(List<double> rgb) => .22248454022947742 * rgb[0] + .7169050786084579 * rgb[1] + .060610381162065304 * rgb[2];
+
+  final double y = luminance(base);
+  final double shift = pivot(y) - pivot(luminance(top));
+  final double sourceX = .43604125161605084 * top[0] + .3851129107981557 * top[1] + .14304583758579362 * top[2];
+  final double sourceZ = .013920187471375375 * top[0] + .09706723869712407 * top[1] + .713912573831501 * top[2];
+  final double x = .9642 * inverse(pivot(sourceX / .9642) + shift);
+  final double z = .8249 * inverse(pivot(sourceZ / .8249) + shift);
+  return [
+    3.13418636423682 * x - 1.617208958998275 * y - .49069406400638405 * z,
+    -.9787485041906937 * x + 1.9161300967735857 * y + .03343339915999551 * z,
+    .07196392780224675 * x - .22899387345320316 * y + 1.4057537328964438 * z,
+  ];
 }
 
 /// Preserves group boundaries while skipping hidden subtrees.

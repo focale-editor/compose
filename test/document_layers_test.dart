@@ -101,6 +101,27 @@ void main() {
     expect(xcfLayers(read, maxWork: 1), isNull);
     expect(_pixels(xcfLayers(read, maxWork: 1e6)!), [0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255]);
   });
+  test('XCF LCh colour takes the lightness of the backdrop in D50 Lab', () {
+    final XcfLayer base = XcfLayer.rgba(name: 'Red', width: 2, height: 1, pixels: [255, 0, 0, 255, 255, 0, 0, 255]);
+    final XcfLayer top = XcfLayer.rgba(name: 'Grey and red', width: 2, height: 1, pixels: [128, 128, 128, 255, 255, 0, 0, 255]).copyWith(
+      properties: [XcfProperty.integer(type: XcfPropertyId.mode, value: 26)],
+    );
+    final XcfDocument document = XcfDocument(width: 4, height: 1, layers: [top, base]);
+
+    // D50 relative luminance of sRGB red is 0.22248, or grey 130 in sRGB8.
+    expect(_pixels(xcfLayers(document, maxWork: 1e6)!).take(8), [130, 130, 130, 255, 255, 0, 0, 255]);
+  });
+  test('a corrected XCF metadata length does not invalidate saved pixels', () {
+    final XcfDocument document = XcfDocument(
+      width: 4,
+      height: 1,
+      layers: [
+        XcfLayer.rgba(name: 'Saved', width: 1, height: 1, pixels: [40, 80, 120, 255]),
+      ],
+      warnings: ['Corrected length of property 48 at 1111: 28 to 32'],
+    );
+    expect(_pixels(xcfLayers(document, maxWork: 1e6)!).take(4), [40, 80, 120, 255]);
+  });
   test('only visible unsupported XCF layers prevent composition', () {
     final XcfLayer base = XcfLayer.rgba(name: 'Base', width: 1, height: 1, pixels: [255, 0, 0, 255]);
     XcfLayer layer(bool visible) => base.copyWith(

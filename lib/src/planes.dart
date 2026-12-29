@@ -18,6 +18,58 @@ abstract final class CompositePlanes {
     return pixels;
   }
 
+  /// Reads the silhouette before applying any effects or group opacity.
+  static Float64List alpha(Float64List pixels, int channels, {double opacity = 1}) {
+    if (channels < 2 || pixels.length % channels != 0) throw ArgumentError('Invalid pixel layout.');
+    final Float64List coverage = Float64List(pixels.length ~/ channels);
+    for (int i = 0; i < coverage.length; i++) {
+      coverage[i] = pixels[(i + 1) * channels - 1] * opacity;
+    }
+    return coverage;
+  }
+
+  /// Erases a knockout shape from all premultiplied components.
+  static void erase(Float64List pixels, Float64List shape, int channels) {
+    if (channels < 2 || pixels.length != shape.length * channels) throw ArgumentError('Invalid knockout shape.');
+    for (int i = 0; i < pixels.length; i++) {
+      pixels[i] *= 1 - shape[i ~/ channels];
+    }
+  }
+
+  /// Interpolates a changed backdrop through a clipping or pass-through mask.
+  ///
+  /// The changed plane already contains the original backdrop. Source-over
+  /// would apply its alpha twice.
+  static Float64List interpolate(
+    Float64List destination,
+    Float64List changed, {
+    required int channels,
+    Float64List? coverage,
+    double opacity = 1,
+  }) {
+    _validate(destination, changed, channels, coverage);
+    for (int i = 0; i < destination.length; i++) {
+      final double amount = (coverage?[i ~/ channels] ?? 1) * opacity;
+      destination[i] += (changed[i] - destination[i]) * amount;
+    }
+    return destination;
+  }
+
+  /// Prepares an adjusted backdrop for replacement while retaining its original alpha at blend time.
+  static Float64List replacement(Float64List changed, int channels) {
+    if (channels < 2 || changed.length % channels != 0) throw ArgumentError('Invalid pixel layout.');
+    for (int offset = 0; offset < changed.length; offset += channels) {
+      final double alpha = changed[offset + channels - 1];
+      if (alpha > 0) {
+        for (int channel = 0; channel < channels - 1; channel++) {
+          changed[offset + channel] /= alpha;
+        }
+      }
+      changed[offset + channels - 1] = 1;
+    }
+    return changed;
+  }
+
   /// Places a source over a destination in RGB, gray or multichannel space.
   ///
   /// With [preserveAlpha] only existing destination coverage receives paint.

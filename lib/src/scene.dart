@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:compose/src/blend.dart';
 import 'package:compose/src/coverage.dart';
+import 'package:compose/src/plan.dart';
 import 'package:compose/src/planes.dart';
 
 /// Pixel rectangle with a document-space origin and exclusive far edges.
@@ -179,6 +180,12 @@ final class ComposeLayer {
   /// Optional outline generated from the unattenuated silhouette.
   final ComposeStroke? stroke;
 
+  /// How this layer participates in sibling clipping and knockout.
+  final LayerRules rules;
+
+  /// Children that operate directly on the backdrop of a pass-through group.
+  final Composition? _passThrough;
+
   /// Creates a compositable leaf from a paint callback.
   ComposeLayer({
     required this.paint,
@@ -188,43 +195,80 @@ final class ComposeLayer {
     this.opacity = 1,
     this.fillOpacity = 1,
     this.stroke,
-  }) {
+    this.rules = const LayerRules(),
+  }) : _passThrough = null {
     _opacity(opacity);
     _opacity(fillOpacity);
   }
 
-  /// Paints children in isolation and applies the group opacity exactly once.
+  /// Applies group opacity once, optionally letting children see the backdrop.
+  ///
+  /// A pass-through group has no independent blend or knockout operation.
+  /// Its isolated paint source is used if a clipping base is required.
   factory ComposeLayer.group({
     required Iterable<ComposeLayer> children,
     TilePainter? mask,
     ComposeMode mode = .normal,
     double opacity = 1,
+    bool passThrough = false,
+    LayerRules rules = const LayerRules(),
   }) {
-    final List<ComposeLayer> layers = List.unmodifiable(children);
-    return ComposeLayer(
-      mask: mask,
-      mode: mode,
-      opacity: opacity,
-      paint: (region, output) {
-        for (final ComposeLayer child in layers) {
-          child._apply(region, output);
-        }
-      },
-    );
+    if (passThrough && (mode != .normal || rules.knockout)) {
+      throw ArgumentError('Pass-through groups require normal blending without knockout.');
+    }
+    _opacity(opacity);
+    return ComposeLayer._group(Composition(children), mask, mode, opacity, passThrough, rules);
+  }
+
+  /// Retains one immutable plan per nested stack.
+  ComposeLayer._group(Composition group, this.mask, this.mode, this.opacity, bool passThrough, this.rules)
+    : _passThrough = passThrough ? group : null,
+      paint = group._paint,
+      stroke = null,
+      fillOpacity = 1,
+      bounds = null;
+
+  /// Reads an optional mask into a fresh tile.
+  Float64List? _coverage(ComposeRegion tile) {
+    final TilePainter? read = mask;
+    if (read == null) return null;
+    final Float64List coverage = Float64List(tile.width * tile.height);
+    read(tile, coverage);
+    return coverage;
+  }
+
+  /// Produces the mask-shaped source used by clipping and layer effects.
+  Float64List _source(ComposeRegion region) {
+    final Float64List pixels = Float64List(region.width * region.height * 4);
+    paint(region, pixels);
+    if (_coverage(region) case final Float64List coverage) CompositePlanes.mask(pixels, coverage, 4);
+    return pixels;
   }
 
   /// Blends a local fill followed by its outline using absolute coordinates.
-  void _apply(ComposeRegion tile, Float64List destination) {
+  void _apply(
+    ComposeRegion tile,
+    Float64List destination, {
+    bool preserveAlpha = false,
+    List<ComposeLayer> clipped = const [],
+    Float64List? prepared,
+  }) {
     if (opacity == 0) return;
+    if (_passThrough case final Composition group when !preserveAlpha && clipped.isEmpty) {
+      if (mask == null && opacity == 1) {
+        group._paint(tile, destination);
+      } else {
+        final Float64List changed = Float64List.fromList(destination);
+        group._paint(tile, changed);
+        CompositePlanes.interpolate(destination, changed, channels: 4, coverage: _coverage(tile), opacity: opacity);
+      }
+      return;
+    }
     final ComposeRegion region = tile._expand(stroke?._halo ?? 0);
     if (bounds?.intersects(region) == false) return;
-    final int count = region.width * region.height;
-    final Float64List pixels = Float64List(count * 4);
-    paint(region, pixels);
-    if (mask case final TilePainter readMask) {
-      final Float64List coverage = Float64List(count);
-      readMask(region, coverage);
-      CompositePlanes.mask(pixels, coverage, 4);
+    final Float64List pixels = prepared ?? _source(region);
+    for (final ComposeLayer child in clipped) {
+      child._apply(region, pixels, preserveAlpha: true);
     }
 
     /// The halo supplies neighbours for strokes but never contributes twice.
@@ -237,11 +281,18 @@ final class ComposeLayer {
         top: tile.top,
         mode: operation,
         opacity: opacity * alpha,
+        preserveAlpha: preserveAlpha,
       );
+    }
+
+    /// Clear only the contribution inside this tile, excluding any halo.
+    void knockout(Float64List fill) {
+      if (rules.knockout) CompositePlanes.erase(destination, CompositePlanes.alpha(fill, 4, opacity: opacity), 4);
     }
 
     final ComposeStroke? outline = stroke;
     if (outline == null) {
+      knockout(pixels);
       blend(pixels, mode, fillOpacity);
       return;
     }
@@ -249,11 +300,9 @@ final class ComposeLayer {
     tile.spans(region, (target, source, length) {
       cropped.setRange(4 * target, 4 * (target + length), pixels, 4 * source);
     });
+    knockout(cropped);
     blend(cropped, mode, fillOpacity);
-    final Float64List alpha = Float64List(count);
-    for (int i = 0; i < count; i++) {
-      alpha[i] = pixels[4 * i + 3];
-    }
+    final Float64List alpha = CompositePlanes.alpha(pixels, 4);
     final Float64List band = AlphaCoverage.stroke(alpha, region.width, region.height, outline.outside, outline.inside);
     tile.spans(region, (target, source, length) {
       for (int i = 0; i < length; i++) {
@@ -277,12 +326,43 @@ final class Composition {
   /// Captures the layer order without copying any source planes.
   Composition(Iterable<ComposeLayer> layers) : layers = List.unmodifiable(layers);
 
+  /// Structural operations reused for every tile of this stack.
+  late final LayerPlan<ComposeLayer> plan = LayerPlan(
+    length: layers.length,
+    layerAt: (i) => layers[i],
+    rules: (layer) => layer.rules,
+  );
+
+  /// Applies the precomputed clipping runs against the supplied backdrop.
+  void _paint(ComposeRegion region, Float64List output) {
+    for (final LayerStep<ComposeLayer> step in plan.steps) {
+      final ComposeLayer base = step.base;
+      if (base.opacity == 0) continue;
+      switch (step.policy) {
+        case .none:
+        case .grouped:
+          base._apply(region, output, clipped: step.clipped);
+        case .individual:
+          if (base.bounds?.intersects(region) == false) {
+            base._apply(region, output);
+            continue;
+          }
+          final Float64List source = base._source(region);
+          final Float64List coverage = CompositePlanes.alpha(source, 4, opacity: base.opacity);
+          base._apply(region, output, prepared: base.stroke == null ? source : null);
+          for (final ComposeLayer child in step.clipped) {
+            final Float64List changed = Float64List.fromList(output);
+            child._apply(region, changed);
+            CompositePlanes.interpolate(output, changed, channels: 4, coverage: coverage);
+          }
+      }
+    }
+  }
+
   /// Produces a premultiplied floating tile for further processing.
   Float64List render(ComposeRegion region) {
     final Float64List result = Float64List(region.width * region.height * 4);
-    for (final ComposeLayer layer in layers) {
-      layer._apply(region, result);
-    }
+    _paint(region, result);
     return result;
   }
 

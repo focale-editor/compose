@@ -3,5 +3,6 @@ library;
 
 export 'package:compose/src/blend.dart';
 export 'package:compose/src/coverage.dart';
+export 'package:compose/src/plan.dart';
 export 'package:compose/src/planes.dart';
 export 'package:compose/src/scene.dart';

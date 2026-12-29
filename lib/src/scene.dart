@@ -71,6 +71,41 @@ abstract final class TileSources {
     };
   }
 
+  /// Reads separate colour and optional alpha planes without a packed copy.
+  ///
+  /// The channels are acquired only for intersecting tiles, which lets a
+  /// format adapter defer decompression until pixels are actually requested.
+  static TilePainter planar8(
+    ComposeRegion bounds, {
+    required Uint8List Function() red,
+    required Uint8List Function() green,
+    required Uint8List Function() blue,
+    Uint8List Function()? alpha,
+  }) {
+    return (region, output) {
+      if (!region.intersects(bounds)) return;
+      final Uint8List r = red();
+      final Uint8List g = green();
+      final Uint8List b = blue();
+      final Uint8List? a = alpha?.call();
+      final int count = bounds.width * bounds.height;
+      if (r.length != count || g.length != count || b.length != count || a != null && a.length != count) {
+        throw ArgumentError('Invalid colour plane dimensions.');
+      }
+      region.spans(bounds, (target, source, length) {
+        for (int i = 0; i < length; i++) {
+          final int src = source + i;
+          final int dst = (target + i) * 4;
+          final double opacity = (a?[src] ?? 255) / 255;
+          output[dst] = r[src] / 255 * opacity;
+          output[dst + 1] = g[src] / 255 * opacity;
+          output[dst + 2] = b[src] / 255 * opacity;
+          output[dst + 3] = opacity;
+        }
+      });
+    };
+  }
+
   /// Samples a mask with a constant value outside its saved bounds.
   static TilePainter mask8(ComposeRegion bounds, Uint8List bytes, {int outside = 0, bool inverted = false}) {
     if (bytes.length != bounds.width * bounds.height) throw ArgumentError('Invalid mask dimensions.');

@@ -33,7 +33,9 @@ void main() {
         .union(const EffectExtent.stroke(5));
     expect(combined.input, 15);
     expect(combined.output, 5);
-    expect(combined.union(EffectExtent.bevel(size: 3, depth: -4, soften: 2)).input, 19);
+    final EffectExtent bevel = EffectExtent.bevel(size: 3, depth: -4, soften: 2);
+    expect(bevel.output, 9); // Three pixels of dilation and six of blur.
+    expect(combined.union(bevel).input, 21);
   });
 
   test('a displaced shadow uses transparent edges and leaves the source intact', () {
@@ -56,6 +58,13 @@ void main() {
     effects.ring(ring, inner: 0, outer: 1);
     expect(ring, [.5, .25, .5]);
     expect(alpha, [0, .5, 0]);
+  });
+
+  test('inner contours still map a zero falloff inside the silhouette', () {
+    final EffectCoverage effects = EffectCoverage(Float64List.fromList([0, 1, 0]), row);
+    double inverse(double value) => 1 - value;
+    expect(effects.shadow(size: 0, spread: 0, angle: 0, distance: 0, inner: true, contour: inverse), [0, 1, 0]);
+    expect(effects.glow(size: 1, spread: 1, inner: true, fromCentre: true, contour: inverse)[1], 1);
   });
 
   test('noise is stable across adjacent tiles', () {

@@ -624,6 +624,9 @@ final class ComposeBevel extends ComposeEffect {
     size: size,
     depth: depth,
     soften: soften,
+    area: area,
+    softness: softness,
+    outside: outside,
   ).union(EffectExtent.stroke(area == .stroke ? math.max(outside, inside) : 0));
 
   @override

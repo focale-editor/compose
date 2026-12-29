@@ -17,7 +17,14 @@ enum ReliefArea {
   both,
 
   /// The given stroke band.
-  stroke,
+  stroke;
+
+  /// Dilation applied before smoothing the relief.
+  double _growth(double size, double outside) => switch (this) {
+    .outside => size,
+    .stroke => outside,
+    _ => 0.0,
+  };
 }
 
 /// Floating coverage shared by layer effects before colour and blending.
@@ -67,10 +74,19 @@ final class EffectCoverage {
     return AlphaCoverage.gaussian(expanded, grid.width, grid.height, soft / 2);
   }
 
-  /// Applies a continuous contour, with no intermediate quantization.
-  static void _shape(Float64List coverage, double Function(double)? contour, {bool invert = false}) {
+  /// Applies a contour without extending an outer effect into empty space.
+  ///
+  /// Inner effects use a separate silhouette mask, so their curves can still
+  /// map zero to a visible value inside the layer.
+  static void _shape(
+    Float64List coverage,
+    double Function(double)? contour, {
+    bool invert = false,
+    bool preserveZero = false,
+  }) {
     if (contour == null && !invert) return;
     for (int i = 0; i < coverage.length; i++) {
+      if (preserveZero && coverage[i] == 0) continue;
       final double value = invert ? 1 - coverage[i] : coverage[i];
       coverage[i] = contour == null ? value : contour(value);
     }
@@ -98,7 +114,7 @@ final class EffectCoverage {
     double noiseAmount = 0,
   }) {
     final Float64List result = _shift(_grow(spread, size, shrink: inner), angle, distance);
-    _shape(result, contour, invert: inner);
+    _shape(result, contour, invert: inner, preserveZero: !inner);
     noise(result, noiseAmount);
     if (inner || knockout) AlphaCoverage.intersect(result, alpha, outside: !inner);
     return result;
@@ -114,7 +130,7 @@ final class EffectCoverage {
     double Function(double)? contour,
   }) {
     final Float64List result = _grow(inner && fromCentre ? 1 : spread, size, shrink: inner, precise: precise);
-    _shape(result, contour, invert: inner && !fromCentre);
+    _shape(result, contour, invert: inner && !fromCentre, preserveZero: !inner);
     return result;
   }
 
@@ -158,11 +174,7 @@ final class EffectCoverage {
     if (size <= 0 || depth <= 0) return;
     final double reach = reliefDistance(size, depth, altitude);
     final double sigma = (size * softness + soften) / 2;
-    final double growth = switch (area) {
-      .outside => size,
-      .stroke => outside,
-      _ => 0.0,
-    };
+    final double growth = area._growth(size, outside);
     final Float64List grown = AlphaCoverage.morphology(alpha, grid.width, grid.height, growth);
     final Float64List shape = AlphaCoverage.gaussian(grown, grid.width, grid.height, sigma);
     final Float64List shaped = Float64List.fromList(shape);
@@ -174,6 +186,8 @@ final class EffectCoverage {
       final Float64List displaced = _shift(shape, angle, highlight == inward ? -reach : reach);
       final Float64List coverage = Float64List(alpha.length);
       for (int i = 0; i < coverage.length; i++) {
+        // Either the profile or the gloss curve can lift zero.
+        if (shape[i] == 0) continue;
         final double band = gloss(shaped[i] * (1 - displaced[i]));
         coverage[i] =
             band *
@@ -269,9 +283,22 @@ final class EffectExtent {
   /// Conservative reach for all three stroke alignments.
   const EffectExtent.stroke(double size) : this._(size, size);
 
-  /// Accounts for the full relief displacement at low light angles.
-  EffectExtent.bevel({required double size, required double depth, required double soften})
-    : this._(size * depth.abs() + size + soften * 2, size + soften);
+  /// Includes dilation, the Gaussian radius and the maximum light displacement.
+  ///
+  /// Defaults to a smooth outer bevel when the relief style is unknown.
+  factory EffectExtent.bevel({
+    required double size,
+    required double depth,
+    required double soften,
+    ReliefArea area = .outside,
+    double softness = .5,
+    double outside = 0,
+  }) {
+    final double growth = area._growth(size, outside).ceilToDouble();
+    final double radius = (3 * (size * softness + soften) / 2).ceilToDouble();
+    final double reach = growth + radius;
+    return EffectExtent._(reach + size * depth.abs(), reach);
+  }
 
   /// Combines independent effects over the same source silhouette.
   EffectExtent union(EffectExtent other) =>

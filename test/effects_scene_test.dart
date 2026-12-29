@@ -73,6 +73,54 @@ void main() {
     });
   }
 
+  final ContourCurve inverse = ContourCurve(const [ContourPoint(0, 1), ContourPoint(1, 0)]);
+  for (final MapEntry(:String key, :ComposeEffect value) in <String, ComposeEffect>{
+    'glow': ComposeGlow(size: 1, contour: inverse.evaluate),
+    'gradient glow': ComposeGlow(size: 1, contour: inverse.evaluate, ramp: _redToBlue),
+    'shadow': ComposeShadow(color: (0, 0, 0), size: 1, distance: 2, angle: 0, contour: inverse.evaluate),
+    'bevel': ComposeBevel(
+      highlight: (1, 1, 1),
+      shadow: (0, 0, 0),
+      size: 1,
+      area: .outside,
+      gloss: _identity,
+      contour: inverse.evaluate,
+    ),
+    'emboss': ComposeBevel(highlight: (1, 1, 1), shadow: (0, 0, 0), size: 1, area: .both, gloss: inverse.evaluate),
+  }.entries) {
+    test('an inverted $key curve stays within the effect across tile boundaries', () {
+      final Composition scene = styled([value]);
+      Uint8List render(int size) => scene.rgba8(width: 48, height: 32, maxPixels: 1536, tileSize: size);
+      final Uint8List whole = render(48);
+      expect(whole.last, 0);
+      int visible = 0;
+      for (int i = 3; i < whole.length; i += 4) {
+        if (whole[i] != 0) visible++;
+      }
+      expect(visible, greaterThan(bounds.width * bounds.height));
+      expect(render(8), whole);
+    });
+  }
+
+  test('an outer bevel samples the blur beyond its expanded silhouette', () {
+    final Composition scene = styled([
+      ComposeBevel(
+        highlight: (1, 1, 1),
+        shadow: (0, 0, 0),
+        size: 12,
+        depth: .2,
+        softness: 1,
+        area: .outside,
+        gloss: _identity,
+        contour: inverse.evaluate,
+      ),
+    ]);
+    Uint8List render(int size) => scene.rgba8(width: 56, height: 24, maxPixels: 1344, tileSize: size);
+    final Uint8List whole = render(56);
+    expect(whole.last, 0);
+    expect(render(8), whole);
+  });
+
   test('a contour-following stroke goes from its inner edge to its outer edge', () {
     final Float64List pixels = styled([ComposeStroke(burst: _redToBlue, outside: 4)]).render(canvas);
     final int row = 9 * canvas.width;

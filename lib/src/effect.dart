@@ -37,7 +37,7 @@ sealed class ComposeFill {
   const ComposeFill();
 
   /// Paints premultiplied RGBA on [tile].
-  Float64List _render(SampleGrid tile);
+  Float64List renderFill(SampleGrid tile);
 }
 
 /// A single opaque colour.
@@ -49,7 +49,7 @@ final class ComposeSolid extends ComposeFill {
   const ComposeSolid(this.color);
 
   @override
-  Float64List _render(SampleGrid tile) => PlaneFill.solid(Float64List(tile.width * tile.height * 4), [color.$1, color.$2, color.$3], 1);
+  Float64List renderFill(SampleGrid tile) => PlaneFill.solid(Float64List(tile.width * tile.height * 4), [color.$1, color.$2, color.$3], 1);
 }
 
 /// A gradient between two points of the document.
@@ -81,7 +81,7 @@ final class ComposeGradient extends ComposeFill {
   });
 
   @override
-  Float64List _render(SampleGrid tile) => PlaneFill.generate(
+  Float64List renderFill(SampleGrid tile) => PlaneFill.generate(
     Float64List(tile.width * tile.height * 4),
     channels: 4,
     region: tile,
@@ -126,7 +126,7 @@ final class ComposePattern extends ComposeFill {
   }
 
   @override
-  Float64List _render(SampleGrid tile) => PlaneFill.generate(
+  Float64List renderFill(SampleGrid tile) => PlaneFill.generate(
     Float64List(tile.width * tile.height * 4),
     channels: 4,
     region: tile,
@@ -266,7 +266,7 @@ final class ComposeStroke extends ComposeEffect {
       return _single(pixels);
     }
     final Float64List band = AlphaCoverage.stroke(silhouette.alpha, grid.width, grid.height, outside, inside);
-    return _single(CompositePlanes.mask(fill._render(tile), ComposeEffect._crop(band, silhouette, tile), 4));
+    return _single(CompositePlanes.mask(fill.renderFill(tile), ComposeEffect._crop(band, silhouette, tile), 4));
   }
 }
 
@@ -464,7 +464,7 @@ final class ComposeOverlay extends ComposeEffect {
   double get cost => 40;
 
   @override
-  Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile) => _single(CompositePlanes.mask(fill._render(tile), ComposeEffect._crop(silhouette.alpha, silhouette, tile), 4));
+  Iterable<ComposeEffectPlane> render(EffectCoverage silhouette, SampleGrid tile) => _single(CompositePlanes.mask(fill.renderFill(tile), ComposeEffect._crop(silhouette.alpha, silhouette, tile), 4));
 }
 
 /// A soft sheen from two opposite copies of the silhouette.
@@ -675,7 +675,7 @@ final class ComposeBevel extends ComposeEffect {
     if (pattern == null || textureDepth == 0) {
       return;
     }
-    final Float64List straight = pattern._render(tile);
+    final Float64List straight = pattern.renderFill(tile);
     for (int offset = 0; offset < straight.length; offset += 4) {
       final double alpha = straight[offset + 3];
       if (alpha <= 0) {

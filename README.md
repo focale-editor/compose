@@ -15,6 +15,8 @@ Focale Compose blends stacks of image layers in pure Dart. It is the composition
 - Tiled rendering, with an estimate of the work before any pixel is read.
 - Separate building blocks for renderers that keep their own document model, including CMYK, grayscale and HDR planes.
 
+For decoded Photoshop and GIMP documents, import `package:compose/psd.dart` or `package:compose/xcf.dart` separately. The [adapter guide](docs/integration.md#document-adapters) describes their limits.
+
 The package does not decode files, shape text, convert colour profiles or display images. The application supplies pixels in one working colour space.
 
 ## Installation

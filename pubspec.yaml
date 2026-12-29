@@ -2,7 +2,16 @@ name: compose
 description: Focale Compose is the portable layer composition engine for Focale and Focale Convert.
 version: 0.1.0-dev
 publish_to: none
+homepage: https://github.com/focale-editor/compose
 repository: https://github.com/focale-editor/compose
+issue_tracker: https://github.com/focale-editor/compose/issues
+
+topics:
+  - compositing
+  - blending
+  - layers
+  - image-processing
+  - graphics
 
 environment:
   sdk: '>=3.13.0 <4.0.0'

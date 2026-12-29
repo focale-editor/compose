@@ -1,12 +1,39 @@
+<p align="center">
+  <img src="screenshots/overview.png" alt="Focale Compose package illustration" width="180">
+</p>
+
 # Focale Compose
 
-Focale Compose is the layer composition engine shared by Focale and Focale Convert.
-It runs on the Dart VM and in browser workers. It has no Flutter dependency.
+Focale Compose blends stacks of image layers in pure Dart. It is the composition engine shared by [Focale](https://focale-editor.app) and Focale Convert, and runs on the Dart VM and in browser workers without Flutter.
 
-Use the same working colour space for both inputs. Floating pixel planes are
-interleaved, premultiplied and alpha-last. Masks use one coverage value per
-pixel. Blend functions receive straight components. The caller owns colour
-management and chooses when to quantize the result.
+## Features
+
+- The 27 Photoshop blend modes, plus the unclipped GIMP formulas and blending in linear light.
+- Isolated and pass-through groups, clipping, knockout, masks and Blend If ranges.
+- Strokes, shadows, glows, overlays, satin and bevels, with solid, gradient or pattern paints and contour curves.
+- Adjustment layers from any function of one colour, with ready-made formulas such as vibrance and selective colour.
+- Tiled rendering, with an estimate of the work before any pixel is read.
+- Separate building blocks for renderers that keep their own document model, including CMYK, grayscale and HDR planes.
+
+The package does not decode files, shape text, convert colour profiles or display images. The application supplies pixels in one working colour space.
+
+## Installation
+
+Focale Compose is in development and is not on pub.dev. Its API can change between commits, so pin a full commit:
+
+```yaml
+dependencies:
+  compose:
+    git:
+      url: https://github.com/focale-editor/compose.git
+      ref: <full commit hash>
+```
+
+It requires Dart 3.13 or later.
+
+## Usage
+
+This program puts a half-transparent red pixel with a white outline over a blue background:
 
 ```dart
 import 'dart:typed_data';
@@ -14,87 +41,52 @@ import 'dart:typed_data';
 import 'package:compose/compose.dart';
 
 void main() {
-  final background = Float64List.fromList([0, 0, 1, 1]);
-  final red = Float64List.fromList([0.5, 0, 0, 0.5]);
-  CompositePlanes.over(background, red);
-  print(background); // [0.5, 0, 0.5, 1.0]
+  final ComposeRegion dot = ComposeRegion(left: 1, top: 1, width: 1, height: 1);
+  final Composition scene = Composition([
+    ComposeLayer(
+      paint: (tile, pixels) {
+        for (int offset = 0; offset < pixels.length; offset += 4) {
+          pixels[offset + 2] = pixels[offset + 3] = 1;
+        }
+      },
+    ),
+    ComposeLayer(
+      bounds: dot,
+      paint: TileSources.rgba8(dot, Uint8List.fromList([255, 0, 0, 255])),
+      fillOpacity: 0.5,
+      effects: [ComposeStroke(fill: const ComposeSolid((1, 1, 1)), outside: 1)],
+    ),
+  ]);
+  final Uint8List rgba = scene.rgba8(width: 3, height: 3, maxPixels: 9);
+  print(rgba.sublist(4 * 4, 5 * 4)); // [128, 0, 128, 255]
 }
 ```
 
-## Composing a scene
+Layers go from back to front. `rgba8` returns straight 8-bit pixels, and `render` returns one floating-point tile.
 
-Pass layers in back-to-front order to `Composition`. Supply raster pixels with
-`TileSources.rgba8`, or paint text and vector geometry directly into a region
-with a `TilePainter`. The latter receives document coordinates, including
-negative origins when an outline needs samples past the edge. Paint only the
-local content. Compose owns masks, isolation, opacity, effects and blending.
+## Documentation
 
-A layer or an isolated group accepts strokes, shadows, glows, overlays, satin
-and bevels. `ComposeFill` paints them with a colour, a gradient or a repeating
-pattern, and `ContourCurve` reshapes their falloff. A `BlendGate` limits a layer
-to a range of tones. List `ComposeEffect` values in painting order. They go through the
-same `StylePlan` and coverage kernels as the editor. Call `estimateWork` to
-refuse a stack that would take too long before rendering any pixel.
+- [Scene guide](docs/scenes.md): layers, groups, effects, adjustments and work limits.
+- [Renderer integration](docs/integration.md): using the plans and pixel operations from an existing renderer.
+- [Architecture](docs/architecture.md): modules, pixel conventions, layer order and tiles.
 
-`LayerBlending` makes a layer blend or accumulate in linear light, with the
-opacity rules and `ExtendedBlend` formulas of GIMP. It cannot be combined with
-effects. Pass `GradientCurveTable.sample` to a large `ComposeGradient` instead
-of evaluating a costly curve for each pixel.
+`package:compose/photoshop.dart` also maps blend modes to the identifiers of PSD layers, effects, brushes and smart filters.
 
-`ComposeLayer.adjustment` recolours the layers below it with a function of one
-colour. `AdjustmentOps` provides hue and saturation, vibrance, black and white,
-photo filter and selective colour. Adjustments that read neighbouring pixels
-stay with the caller.
+## Example and development
 
-Use `render` to obtain a floating tile or `rgba8` to assemble a bounded output.
-See the [example](example/compose.dart) for a raster and a generated shape.
-The engine also exposes the lower-level primitives used by the editor's
-colour-managed pipeline. File decoding, font shaping and GPU display stay
-with the application.
-
-## Integrating an editor
-
-Use `LayerPlan` to resolve the order of siblings without copying pixels or
-replacing the editor's document model. The same plan can drive an interactive
-canvas or a floating renderer. Each visible base owns its clipped siblings.
-A hidden base ends the previous run. A missing reference is skipped.
-Pass `topFirst: true` for layer panels that store the uppermost item first.
-
-The portable scene executes that plan with premultiplied RGBA tiles.
-`ComposeLayer.group` isolates its children by default. A pass-through group
-lets them see the current backdrop and interpolates the result through its mask
-and opacity. Set `LayerRules.clipped` on a child to use the preceding base.
-See the [clipping tests](test/plan_test.dart) for both blending policies.
-
-For a renderer with native channels and asynchronous sources, call the
-individual operations on already admitted buffers.
-
-| Operation | Inputs and ownership |
-| --- | --- |
-| `CompositePlanes` | Mutates the destination. `blendInSpaces` takes the transfer curves, tonal gate and channel restriction as callbacks. Separable blends support grayscale, HDR and subtractive inks. Whole-colour modes require working RGB. |
-| `PlaneSampler` | Maps pixel centres through an inverse transform. Samples beyond the source are transparent. |
-| `AlphaCoverage`, `BlendGate` | Work on mask values and straight working colours. Apply mask density after feathering. |
-| `EffectExtent`, `EffectCoverage` | Distinguish the required input margin from the visible output margin. Supply the complete neighbourhood before cropping a tile. |
-| `StylePlan` | Orders the fill and effect passes. The host supplies colour-aware blending and coordinate mapping. Effect planes are consumed in place. |
-| `PlaneFill`, `GradientField` | Run procedural fills and glow ramps over any channel count. The host supplies the sampler, so it keeps its colour management. |
-
-The editor supplies profiles, authored colour stops, textures and local source
-pixels. A cache or worker scheduler can reuse the plan for an immutable document
-revision. No cache retains an editor resource inside the package.
-
-## Development
-
-This repository is private during development. Consumers pin the full Git
-commit in their pubspecs and commit their lockfiles. No pub.dev publication
-is configured. Use an untracked `pubspec_overrides.yaml` for local work.
+The [example](example/compose.dart) combines a raster layer with generated geometry. Run it from a local checkout:
 
 ```sh
 dart pub get
-dart format --output=none --set-exit-if-changed lib test
-dart analyze
-dart test
+dart run example/compose.dart
 ```
+
+See the [contributing guidelines](CONTRIBUTING.md) for development setup and checks.
 
 ## License
 
-[MIT](LICENSE)
+Focale Compose is available under the [MIT License](LICENSE).
+
+---
+
+Built for **[Focale](https://focale-editor.app)**, an advanced local image editor. Discover what these packages make possible in a real creative workflow.

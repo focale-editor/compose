@@ -19,14 +19,16 @@ The package does not decode files, shape text, convert colour profiles or displa
 
 ## Installation
 
-Focale Compose is in development and is not on pub.dev. Its API can change between commits, so pin a full commit:
+[![Latest version](https://img.shields.io/github/v/tag/focale-editor/compose?sort=semver&label=latest%20tag)](https://github.com/focale-editor/compose/releases/latest)
+
+Focale Compose is distributed through Git, not pub.dev. Its API can change between versions, so pin the latest tag shown above:
 
 ```yaml
 dependencies:
   compose:
     git:
       url: https://github.com/focale-editor/compose.git
-      ref: <full commit hash>
+      ref: <latest tag>
 ```
 
 It requires Dart 3.13 or later.

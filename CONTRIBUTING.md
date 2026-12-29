@@ -70,7 +70,7 @@ Add any narrower platform, corpus, or integration checks relevant to the files y
 
 Focale keeps its own colour-managed renderer and compares it with this package on complete
 layer stacks. This repository has no continuous integration. Maintainers run those comparisons,
-and the tests of Focale Convert, before updating the commit that each application pins.
+and the tests of Focale Convert, before updating the version that each application pins.
 
 To try local changes in an application, add an untracked `pubspec_overrides.yaml` to it:
 
